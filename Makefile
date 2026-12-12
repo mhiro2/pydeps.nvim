@@ -12,7 +12,7 @@ deps: deps-mini treesitter-install
 deps-mini:
 	@if [ ! -d "$(MINI_PATH)" ]; then \
 		mkdir -p "$$(dirname "$(MINI_PATH)")"; \
-		$(GIT) clone --depth 1 https://github.com/echasnovski/mini.nvim "$(MINI_PATH)"; \
+		$(GIT) clone --depth 1 https://github.com/nvim-mini/mini.nvim "$(MINI_PATH)"; \
 	fi
 
 deps-grammars:
