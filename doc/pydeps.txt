@@ -70,6 +70,8 @@ Optional (but recommended):
   • Python (python3 or python) - for environment detection
   • curl or Python - for PyPI/OSV features (completion, info, diagnostics, audit)
 
+Run `:checkhealth pydeps` to verify your setup.
+
 ==============================================================================
 3. INSTALLATION                                           *pydeps-installation*
 
@@ -338,6 +340,10 @@ ui                                 (table)
         show = {
           resolved = true,
           latest = true,
+        },
+        status_text = {
+          searching = "Searching",
+          loading = "Loading",
         },
       }
 <
