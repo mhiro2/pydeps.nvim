@@ -472,4 +472,107 @@ T["projections enable the project's extras and groups the context selects"] = fu
   MiniTest.expect.equality(selected.graph.orm, { "greenlet" })
 end
 
+-- Shaped like the lock uv writes for `tool.uv.conflicts`.
+local function conflicts_lock()
+  local registry = 'source = { registry = "https://pypi.org/simple" }'
+  local lines = {
+    "version = 1",
+    "conflicts = [[",
+    '    { package = "my-app", group = "a" },',
+    '    { package = "my-app", group = "b" },',
+    "], [",
+    '    { package = "my-app", extra = "new" },',
+    '    { package = "my-app", extra = "old" },',
+    "]]",
+    "",
+    "[[package]]",
+    'name = "my-app"',
+    'version = "0.1.0"',
+    'source = { virtual = "." }',
+    "dependencies = [",
+    '    { name = "six", version = "1.15.0", marker = "extra == \'extra-6-my-app-old\'" },',
+    '    { name = "six", version = "1.17.0", marker = "extra != \'extra-6-my-app-old\'" },',
+    "]",
+    "",
+    "[package.optional-dependencies]",
+    'new = [{ name = "jinja2", version = "3.1.4" }]',
+    'old = [{ name = "jinja2", version = "2.11.3" }]',
+    "",
+    "[package.dev-dependencies]",
+    'a = [{ name = "packaging", version = "23.0" }]',
+    'b = [{ name = "packaging", version = "24.0" }]',
+  }
+  for _, pkg in ipairs({
+    { "jinja2", "2.11.3", 'dependencies = [{ name = "markupsafe", version = "1.1.1" }]' },
+    { "jinja2", "3.1.4", 'dependencies = [{ name = "markupsafe", version = "3.0.4" }]' },
+    { "markupsafe", "1.1.1" },
+    { "markupsafe", "3.0.4" },
+    { "packaging", "23.0" },
+    { "packaging", "24.0" },
+    { "six", "1.15.0" },
+    { "six", "1.17.0" },
+  }) do
+    vim.list_extend(lines, {
+      "",
+      "[[package]]",
+      ('name = "%s"'):format(pkg[1]),
+      ('version = "%s"'):format(pkg[2]),
+      registry,
+      pkg[3],
+    })
+  end
+  return require("pydeps.sources.lockfile").parse_full(helpers.write_temp_file(lines, ".lock"))
+end
+
+T["selecting one side of a conflict settles its forks and their dependencies"] = function()
+  local lockfile = require("pydeps.sources.lockfile")
+  local data = conflicts_lock()
+
+  local new = lockfile.project(data, { extras = { "new" }, dependency_groups = { "a" } })
+  MiniTest.expect.equality(new.resolved, {
+    ["my-app"] = "0.1.0",
+    jinja2 = "3.1.4",
+    markupsafe = "3.0.4",
+    packaging = "23.0",
+    six = "1.17.0",
+  })
+  MiniTest.expect.equality(new.ambiguous, {})
+  MiniTest.expect.equality(new.graph["my-app"], { "jinja2", "packaging", "six" })
+  MiniTest.expect.equality(new.graph.jinja2, { "markupsafe" })
+
+  local old = lockfile.project(data, { extras = { "old" }, dependency_groups = { "b" } })
+  MiniTest.expect.equality(old.resolved.jinja2, "2.11.3")
+  MiniTest.expect.equality(old.resolved.markupsafe, "1.1.1")
+  MiniTest.expect.equality(old.resolved.packaging, "24.0")
+  MiniTest.expect.equality(old.resolved.six, "1.15.0")
+end
+
+T["conflict forks stay ambiguous until the selection settles them"] = function()
+  local lockfile = require("pydeps.sources.lockfile")
+  local data = conflicts_lock()
+
+  local unset = lockfile.project(data, {})
+  MiniTest.expect.equality(unset.resolved, { ["my-app"] = "0.1.0" })
+  MiniTest.expect.equality(unset.ambiguous, { jinja2 = true, markupsafe = true, packaging = true, six = true })
+
+  -- Selecting extras says nothing about the conflicting groups.
+  local extras_only = lockfile.project(data, { extras = { "new" } })
+  MiniTest.expect.equality(extras_only.resolved.jinja2, "3.1.4")
+  MiniTest.expect.equality(extras_only.ambiguous, { packaging = true })
+
+  -- uv rejects both sides at once, so no version is reported for them.
+  local both = lockfile.project(data, { extras = { "new", "old" }, dependency_groups = {} })
+  MiniTest.expect.equality(both.ambiguous.jinja2, true)
+
+  -- Neither side is installed, but the project's own fork is still decided.
+  local none = lockfile.project(data, { extras = {}, dependency_groups = {} })
+  MiniTest.expect.equality(none.resolved.six, "1.17.0")
+  MiniTest.expect.equality(none.ambiguous, { jinja2 = true, markupsafe = true, packaging = true })
+
+  -- An active group rules its rivals out even while extras are unset.
+  data.conflicts = { { { package = "my-app", group = "a" }, { package = "my-app", extra = "old" } } }
+  local rival = lockfile.project(data, { dependency_groups = { "a" } })
+  MiniTest.expect.equality(rival.resolved.six, "1.17.0")
+end
+
 return T

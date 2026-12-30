@@ -47,10 +47,10 @@ Key Features:
 Universal lockfiles preserve every name/version/source identity and their
 conditional edges. Inline versions are projected with the environment
 context's markers (the detected environment unless |:PyDepsContext|
-overrides it); ambiguous forks stay unresolved. This is a view of a
-resolution, not of the installed environment, and the audit covers all locked
-versions. Optional provenance edges require their extra or group to be
-selected.
+overrides it); ambiguous forks stay unresolved until their markers or the
+selected extras and groups settle them. This is a view of a resolution, not
+of the installed environment, and the audit covers all locked versions.
+Optional provenance edges require their extra or group to be selected.
 
 Supported Files:
   • pyproject.toml
@@ -198,8 +198,9 @@ pydeps.setup({opts})                                           *pydeps.setup()*
       sys_platform == "win32" is false (sys_platform is "darwin")
     The context describes the lock's selection; it does not check that
     wheels exist for the target platform. Versions that fork on
-    `tool.uv.conflicts` stay unresolved even when the context selects one
-    side of the conflict.
+    `tool.uv.conflicts`, e.g. a `cpu` and a `gpu` extra pinning different
+    `torch` builds, resolve once the context selects one side; until then,
+    and for conflicts of other workspace members, they stay unresolved.
     Changing the context refreshes open buffers and fires the User
     autocommand `PyDepsContextChanged` with `{ root = ... }` as data.
 
