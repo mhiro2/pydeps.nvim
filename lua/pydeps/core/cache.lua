@@ -70,11 +70,12 @@ local function schedule_lockfile_parse(root, path)
     return
   end
   lock_pending[path] = true
+  -- Stamp the data with the state before the read: if the file is replaced
+  -- meanwhile, the next lookup sees a different state and reads it again.
+  local mtime, size = stat_key(uv.fs_stat(path))
   lockfile.parse_async(path, function(data)
     lock_pending[path] = nil
     if data then
-      local stat = uv.fs_stat(path)
-      local mtime, size = stat_key(stat)
       lock_cache[path] = { mtime = mtime or 0, size = size or 0, data = data }
     end
     emit_lockfile_update(root, path)

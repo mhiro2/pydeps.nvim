@@ -135,6 +135,20 @@ T["get_lockfile serves the old data while a changed lockfile reparses"] = functi
   MiniTest.expect.equality(loading, false)
 end
 
+T["get_lockfile rereads a lockfile replaced during an async parse"] = function()
+  local cache = require("pydeps.core.cache")
+  local dir, lock_path = create_lock_project({ "version = 1" })
+  local held = hold_lock_parses()
+
+  cache.get_lockfile(dir)
+  vim.fn.writefile({ "version = 1", "revision = 2" }, lock_path)
+  held[1].cb({ resolved = { requests = "1.0.0" }, packages = {}, graph = {} })
+
+  local _, _, loading = cache.get_lockfile(dir)
+  MiniTest.expect.equality(loading, true)
+  MiniTest.expect.equality(#held, 2)
+end
+
 T["invalidate_lockfile forces a fresh parse"] = function()
   local cache = require("pydeps.core.cache")
   local dir = create_lock_project({ "version = 1" })
