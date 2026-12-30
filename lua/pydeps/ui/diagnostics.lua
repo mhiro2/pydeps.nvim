@@ -2,6 +2,7 @@ local config = require("pydeps.config")
 local context = require("pydeps.core.context")
 local jobs = require("pydeps.core.jobs")
 local project = require("pydeps.core.project")
+local source = require("pydeps.core.source")
 local dependency_view = require("pydeps.ui.dependency_view")
 local ui_shared = require("pydeps.ui.shared")
 
@@ -74,8 +75,11 @@ local function compute_diagnostics(bufnr, deps, resolved, opts)
     return diagnostics
   end
 
+  local resolver = source.resolver(bufnr, root)
   for _, dep in ipairs(deps or {}) do
+    local origin = resolver.origin(dep)
     local view = dependency_view.build(dep, {
+      origin = origin,
       root = root,
       current_env = current_env,
       resolved = resolved,
@@ -145,7 +149,8 @@ local function compute_diagnostics(bufnr, deps, resolved, opts)
           make_diag(dep, "resolved version is yanked on PyPI", config.options.diagnostic_severity.yanked)
         )
       elseif
-        not skip_fetch
+        origin.public
+        and not skip_fetch
         and not jobs.is_stopping()
         and not view.meta
         and not pending[dep.name]

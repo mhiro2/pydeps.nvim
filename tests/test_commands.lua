@@ -118,8 +118,12 @@ T["audit sends lockfile packages to OSV and reports the summary"] = function()
   MiniTest.expect.equality(events[1], { scanned = 2, vulnerable_packages = 1, vulnerabilities = 2 })
 end
 
-T["audit includes every universal version and deduplicates sources"] = function()
-  local osv = stub_osv_audit(nil)
+T["audit asks OSV only about packages from public PyPI"] = function()
+  local osv = stub_osv_audit({})
+  local shown
+  helpers.stub(require("pydeps.ui.output"), "show", function(_, lines)
+    shown = lines
+  end)
   local dir = create_project({ "[project]", 'dependencies = ["demo"]' })
   vim.fn.writefile(vim.fn.readfile("tests/fixtures/fork.uv.lock"), dir .. "/uv.lock")
   require("pydeps.core.cache").invalidate_lockfile(dir)
@@ -128,7 +132,13 @@ T["audit includes every universal version and deduplicates sources"] = function(
   for _, pkg in ipairs(osv.packages or {}) do
     found[#found + 1] = pkg.name .. "@" .. pkg.version
   end
-  MiniTest.expect.equality(found, { "app@0.1.0", "child@3.0", "demo@1.0", "demo@2.0", "same@1.0", "tester@1.0" })
+  -- Every fork is covered; the project itself is not a dependency to audit.
+  MiniTest.expect.equality(found, { "child@3.0", "demo@1.0", "demo@2.0", "tester@1.0" })
+  local private = "  same@1.0: not_scanned (source is private.example (https://private.example/simple))"
+  local git = "  same@1.0: not_scanned (source is git https://example.com/same @ 123)"
+  MiniTest.expect.equality(vim.tbl_contains(shown, private), true)
+  MiniTest.expect.equality(vim.tbl_contains(shown, git), true)
+  MiniTest.expect.equality(vim.tbl_contains(shown, "Not scanned packages: 2"), true)
 end
 
 T["audit warns when uv.lock is missing"] = function()

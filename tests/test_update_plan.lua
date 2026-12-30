@@ -32,6 +32,12 @@ T["parse_dry_run reads updates, forks, additions and removals"] = function()
   MiniTest.expect.equality(plan.parse_dry_run(nil), {})
 end
 
+T["parse_dry_run keeps the commit of a Git source with its version"] = function()
+  MiniTest.expect.equality(plan.parse_dry_run("Update kit v1.0.0 (2c9518a5) -> v1.0.0 (0db18fbd)"), {
+    { kind = "update", name = "kit", from = { "1.0.0 (2c9518a5)" }, to = { "1.0.0 (0db18fbd)" } },
+  })
+end
+
 T["rewrite_spec admits the target while keeping the intent of each bound"] = function()
   local cases = {
     { "demo>=2,<3", "3.1.0", "demo>=3.1.0,<4" },

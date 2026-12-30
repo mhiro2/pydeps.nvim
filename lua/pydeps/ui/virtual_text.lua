@@ -2,6 +2,7 @@ local config = require("pydeps.config")
 local context = require("pydeps.core.context")
 local jobs = require("pydeps.core.jobs")
 local project = require("pydeps.core.project")
+local source = require("pydeps.core.source")
 local dependency_view = require("pydeps.ui.dependency_view")
 local ui_shared = require("pydeps.ui.shared")
 
@@ -86,6 +87,7 @@ end
 local function hl_for(class)
   local highlight_map = {
     ok = "PyDepsOk",
+    resolved = "PyDepsResolved",
     update = "PyDepsUpdate",
     major = "PyDepsMajor",
     inactive = "PyDepsInactive",
@@ -103,6 +105,7 @@ end
 local function kind_for(class)
   local kind_map = {
     ok = "ok",
+    resolved = "lock",
     update = "update",
     major = "update",
     inactive = "inactive",
@@ -175,7 +178,7 @@ local function build_badge(dep)
     return chunks, class
   end
 
-  -- For ok, update, major, lock_mismatch: show resolved and optionally latest
+  -- For ok, resolved, update, major, lock_mismatch: show resolved and optionally latest
   if show.resolved then
     table.insert(chunks, { dep.resolved or "?", hl })
   end
@@ -187,6 +190,11 @@ local function build_badge(dep)
       local prefix = show.resolved and arrow or ""
       table.insert(chunks, { prefix .. dep.latest, hl })
     end
+  end
+
+  -- Name the source whose releases are not checked
+  if dep.origin.label then
+    table.insert(chunks, { (show.resolved and "  " or "") .. dep.origin.label, "PyDepsLabel" })
   end
 
   -- Show lock mismatch version
@@ -359,6 +367,8 @@ end
 ---@param current_env PyDepsEnv
 ---@param line_cache table<integer, string?>
 ---@param lockfile_missing boolean
+---@param lockfile_loading boolean
+---@param origin PyDepsOrigin
 ---@return table
 local function create_dependency_view(
   bufnr,
@@ -368,7 +378,8 @@ local function create_dependency_view(
   current_env,
   line_cache,
   lockfile_missing,
-  lockfile_loading
+  lockfile_loading,
+  origin
 )
   -- Calculate display positions
   local line = dep.line
@@ -380,6 +391,7 @@ local function create_dependency_view(
     root = root,
     current_env = current_env,
     resolved = resolved,
+    origin = origin,
     pending = pending[dep.name],
     lockfile_missing = lockfile_missing,
     lockfile_loading = lockfile_loading,
@@ -491,19 +503,30 @@ local function build_dependency_views(
 )
   local views = {}
   local line_cache = {}
+  local resolver = source.resolver(bufnr, root)
 
   for _, dep in ipairs(deps or {}) do
+    local origin = resolver.origin(dep)
     -- Queue PyPI request if needed; skip names in failure backoff so the
     -- post-fetch re-render does not immediately request them again.
-    if not skip_fetch and ok_pypi and not pending[dep.name] then
+    if origin.public and not skip_fetch and ok_pypi and not pending[dep.name] then
       local meta, unavailable = pypi.get_cached(dep.name)
       if not meta and not unavailable then
         queue_pypi_request(bufnr, dep.name, deps, resolved, { lockfile_missing = lockfile_missing })
       end
     end
 
-    local view =
-      create_dependency_view(bufnr, dep, root, resolved, current_env, line_cache, lockfile_missing, lockfile_loading)
+    local view = create_dependency_view(
+      bufnr,
+      dep,
+      root,
+      resolved,
+      current_env,
+      line_cache,
+      lockfile_missing,
+      lockfile_loading,
+      origin
+    )
     table.insert(views, view)
   end
 

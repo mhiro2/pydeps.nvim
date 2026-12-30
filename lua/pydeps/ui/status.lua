@@ -15,9 +15,10 @@ local M = {}
 ---@field pending? "searching"|"loading"
 ---@field latest? string
 ---@field resolved? string
+---@field unchecked? boolean The source publishes no releases pydeps can compare with
 
 ---@class PyDepsUiStatusResult
----@field class? "ok"|"update"|"major"|"inactive"|"yanked"|"lock_mismatch"|"pin_not_found"|"searching"|"loading"|"unknown"
+---@field class? "ok"|"resolved"|"update"|"major"|"inactive"|"yanked"|"lock_mismatch"|"pin_not_found"|"searching"|"loading"|"unknown"
 ---@field pinned_version? string
 
 ---@param spec? string
@@ -111,7 +112,7 @@ function M.classify(context)
   end
 
   if context.resolved then
-    return { class = "ok" }
+    return { class = context.unchecked and "resolved" or "ok" }
   end
 
   return {}

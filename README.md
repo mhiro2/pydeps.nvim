@@ -49,6 +49,7 @@ pydeps.nvim brings the **crates.nvim workflow to Python** with a focus on what w
 - 📦 **Planned updates**: compare candidates, including the one `uv` resolves, before anything is locked
 - ⚡ **Review-first resolve**: `uv lock` + lockfile diff before committing
 - 🧰 **Mismatch detection**: pin vs resolved version + yanked checks on PyPI
+- 🏢 **Source-aware lookups**: private index, Git, path, and workspace packages are labeled and never sent to PyPI or OSV
 - 🔐 **Security audit**: lockfile-wide vulnerability scan via OSV
 - 🌳 **Dependency tree**: inspect with `uv tree`
 - ⌨️ **Smart completion**: packages / versions / extras / markers (nvim-cmp, blink.cmp)
@@ -109,6 +110,18 @@ Badges, diagnostics, Info, Why, and Tree follow your detected Python environment
 
 Run it without arguments to open a menu. See `:help :PyDepsContext` for the accepted values.
 
+### Package sources
+
+Only packages that come from public PyPI are looked up on PyPI and OSV. If `uv` installs through a proxy of PyPI, list its index URL so that those packages count as public:
+
+```lua
+require("pydeps").setup({
+  pypi_mirrors = { "https://pypi.mirror.example/simple" },
+})
+```
+
+See `:help pydeps-sources` for how sources are determined.
+
 ## ⚙️ Configuration
 
 pydeps.nvim is configurable via `require("pydeps").setup({ ... })`.
@@ -138,6 +151,7 @@ pydeps.nvim is configurable via `require("pydeps").setup({ ... })`.
       package = "",
       spec = "",
       lock = "",
+      source = "",
       latest = "",
       extras = "",
       markers = "󰍶",
@@ -180,6 +194,7 @@ pydeps.nvim is configurable via `require("pydeps").setup({ ... })`.
     lock = vim.diagnostic.severity.WARN,
   },
   pypi_url = "https://pypi.org/pypi",
+  pypi_mirrors = {}, -- index URLs that proxy public PyPI
   pypi_cache_ttl = 3600,
   osv_url = "https://api.osv.dev/v1/querybatch",
   osv_cache_ttl = 3600,

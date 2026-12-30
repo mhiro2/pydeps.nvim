@@ -1,27 +1,42 @@
 local buffer_context = require("pydeps.core.buffer_context")
 local cache = require("pydeps.core.cache")
+local source = require("pydeps.core.source")
 local util = require("pydeps.util")
 
 local M = {}
 
+---Split the locked packages into those OSV may be asked about and those it
+---has no data for. Workspace members are the project's own code, not findings.
 ---@param lock_data PyDepsLockfileData
----@return PyDepsAuditPackage[]
-local function collect_lock_packages(lock_data)
-  local packages, seen = {}, {}
+---@param root string
+---@return PyDepsAuditPackage[] public
+---@return PyDepsOSVPackageResult[] skipped
+local function collect_lock_packages(lock_data, root)
+  local resolver = source.resolver(nil, root)
+  local public, skipped, seen = {}, {}, {}
   for _, package in pairs(lock_data.packages or {}) do
-    local key = package.name .. "@" .. (package.version or "")
-    if package.version and not seen[key] then
+    local origin = resolver.package_origin(package)
+    if origin.kind == "unknown" then
+      origin = resolver.origin(package)
+    end
+    local key = table.concat({ package.name, package.version or "", origin.public and "" or origin.detail }, "@")
+    if package.version and origin.kind ~= "workspace" and not seen[key] then
       seen[key] = true
-      table.insert(packages, {
-        name = package.name,
-        version = package.version,
-      })
+      local entry = { name = package.name, version = package.version }
+      if not origin.public then
+        entry.status = "not_scanned"
+        entry.error = "source is " .. origin.detail
+        entry.vulnerabilities = {}
+      end
+      table.insert(origin.public and public or skipped, entry)
     end
   end
-  table.sort(packages, function(a, b)
+  local function by_identity(a, b)
     return a.name == b.name and a.version < b.version or a.name < b.name
-  end)
-  return packages
+  end
+  table.sort(public, by_identity)
+  table.sort(skipped, by_identity)
+  return public, skipped
 end
 
 ---@return nil
@@ -39,8 +54,8 @@ function M.run()
     return
   end
 
-  local packages = collect_lock_packages(lock_data)
-  if #packages == 0 then
+  local packages, skipped = collect_lock_packages(lock_data, root)
+  if #packages + #skipped == 0 then
     vim.notify("pydeps: no lockfile packages found", vim.log.levels.WARN)
     return
   end
@@ -49,7 +64,7 @@ function M.run()
   local osv = require("pydeps.providers.osv")
   local security_audit = require("pydeps.ui.security_audit")
   osv.audit(packages, function(results, err)
-    local summary = security_audit.show(results, {
+    local summary = security_audit.show(vim.list_extend(vim.list_extend({}, results), skipped), {
       root = root,
       error = err,
     })

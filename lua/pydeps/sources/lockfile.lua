@@ -17,6 +17,7 @@ local M = {}
 ---@field packages table<string, PyDepsLockPackage> Universal package identities
 ---@field by_name table<string, string[]>
 ---@field graph table<string, string[]>
+---@field members table<string, boolean> Workspace members; empty for a project on its own
 ---@field conflicts PyDepsLockConflict[][] Sets of extras and groups that cannot be active together
 
 ---@class PyDepsLockConflict
@@ -373,7 +374,7 @@ local function scan_collection(text, scan)
 end
 
 local function parse_lines(lines)
-  local packages, conflicts, current, section = {}, {}, nil, nil
+  local packages, conflicts, members, current, section = {}, {}, {}, nil, nil
   local pending_key, pending_parts, pending_scan
   local function finish()
     if current and current.name then
@@ -384,6 +385,10 @@ local function parse_lines(lines)
   local function assign(key, parsed)
     if not section and key == "conflicts" then
       conflicts = parsed
+    elseif section == "manifest" and key == "members" then
+      for _, name in ipairs(parsed) do
+        members[util.normalize_package_name(name)] = true
+      end
     end
     if not current then
       return
@@ -434,6 +439,7 @@ local function parse_lines(lines)
       end
     elseif
       not section
+      or section == "manifest"
       or section == "package"
       or section == "package.optional-dependencies"
       or section == "package.dev-dependencies"
@@ -470,7 +476,7 @@ local function parse_lines(lines)
     end
   end
   finish()
-  local data = { packages = packages, by_name = {}, conflicts = conflicts }
+  local data = { packages = packages, by_name = {}, conflicts = conflicts, members = members }
   for id, pkg in pairs(packages) do
     data.by_name[pkg.name] = data.by_name[pkg.name] or {}
     table.insert(data.by_name[pkg.name], id)

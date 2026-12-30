@@ -8,6 +8,7 @@ local info_ns = vim.api.nvim_create_namespace("pydeps-info")
 local info_labels = {
   "spec",
   "lock",
+  "source",
   "latest",
   "extras",
   "markers",

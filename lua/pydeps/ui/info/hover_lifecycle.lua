@@ -5,6 +5,7 @@ local config = require("pydeps.config")
 local dependency_view = require("pydeps.ui.dependency_view")
 local highlight = require("pydeps.ui.info.highlight")
 local pypi = require("pydeps.providers.pypi")
+local source = require("pydeps.core.source")
 local render_lines = require("pydeps.ui.info.render_lines")
 
 local M = {}
@@ -252,8 +253,10 @@ local function render_hover(dep, resolved, opts, source_buf, window_opts)
   M.close_hover()
 
   local generation = next_generation()
+  local origin = source.resolver(source_buf, opts.root, { sync = true }).origin(dep)
   local view = dependency_view.build(dep, {
     root = opts.root,
+    origin = origin,
     resolved_version = resolved,
     lockfile_missing = opts.lockfile_missing,
     lockfile_loading = opts.lockfile_loading,
@@ -277,6 +280,10 @@ local function render_hover(dep, resolved, opts, source_buf, window_opts)
   setup_hover_buffer_keymaps()
   highlight.apply(buf_id, dep, lines, status)
 
+  if not origin.public then
+    return
+  end
+
   pypi.get(dep.name, function(meta)
     if generation ~= info_generation then
       return
@@ -287,6 +294,7 @@ local function render_hover(dep, resolved, opts, source_buf, window_opts)
 
     local updated_view = dependency_view.build(dep, {
       root = opts.root,
+      origin = origin,
       resolved_version = resolved,
       lockfile_missing = opts.lockfile_missing,
       lockfile_loading = opts.lockfile_loading,

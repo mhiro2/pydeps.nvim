@@ -15,6 +15,12 @@ package.path = table.concat({
   package.path,
 }, ";")
 
+-- Keep index settings of the machine running the tests out of the results.
+vim.env.UV_NO_CONFIG = "1"
+for _, name in ipairs({ "CONFIG_FILE", "DEFAULT_INDEX", "INDEX", "INDEX_URL", "EXTRA_INDEX_URL", "FIND_LINKS" }) do
+  vim.env["UV_" .. name] = nil
+end
+
 vim.opt.swapfile = false
 vim.opt.writebackup = false
 vim.opt.shortmess:append("W")

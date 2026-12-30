@@ -22,6 +22,7 @@
 ---@field spec string Declared requirement
 ---@field locked string[] Versions of the package in uv.lock
 ---@field meta? PyDepsPyPIMeta
+---@field meta_note? string Why there is no metadata, when PyPI was not asked
 ---@field python? string Lowest Python version the project supports
 ---@field dry_run? PyDepsDryRun
 
@@ -41,8 +42,9 @@ local KINDS = { Update = "update", Add = "add", Remove = "remove" }
 ---@return string[]
 local function split_versions(text)
   local versions = {}
-  for item in text:gmatch("[^,%s]+") do
-    table.insert(versions, (item:gsub("^v", "")))
+  -- uv appends the commit of a Git source, e.g. `v1.0.0 (2c9518a5)`.
+  for item in text:gmatch("[^,]+") do
+    table.insert(versions, (util.trim(item):gsub("^v", "")))
   end
   return versions
 end
@@ -324,7 +326,7 @@ function M.build(input)
     )
   end
   if not input.meta then
-    table.insert(notes, "PyPI metadata not available")
+    table.insert(notes, input.meta_note or "PyPI metadata not available")
   end
   if dry_run and not dry_run.ok then
     table.insert(notes, "uv lock --dry-run failed: " .. (dry_run.error or "unknown error"))

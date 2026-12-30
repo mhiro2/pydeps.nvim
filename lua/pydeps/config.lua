@@ -16,6 +16,7 @@
 ---@field enable_diagnostics boolean
 ---@field diagnostic_severity PyDepsDiagnosticSeverity
 ---@field pypi_url string
+---@field pypi_mirrors string[] Index URLs that serve the same packages as public PyPI
 ---@field pypi_cache_ttl integer
 ---@field osv_url string
 ---@field osv_cache_ttl integer
@@ -46,6 +47,7 @@
 ---@field loading string
 ---@field spec string
 ---@field lock string
+---@field source string
 ---@field latest string
 ---@field extras string
 ---@field markers string
@@ -102,6 +104,7 @@ M.defaults = {
       package = "",
       spec = "",
       lock = "",
+      source = "",
       latest = "",
       extras = "",
       markers = "󰍶",
@@ -148,6 +151,7 @@ M.defaults = {
     lock = vim.diagnostic.severity.WARN,
   },
   pypi_url = "https://pypi.org/pypi",
+  pypi_mirrors = {},
   pypi_cache_ttl = 3600,
   osv_url = "https://api.osv.dev/v1/querybatch",
   osv_cache_ttl = 3600,
@@ -247,6 +251,7 @@ add_specs(ui_icon_specs, {
   "loading",
   "spec",
   "lock",
+  "source",
   "latest",
   "extras",
   "markers",
@@ -288,6 +293,7 @@ local top_level_specs = {
   spec("notify_on_missing_lockfile", "boolean"),
   spec("enable_diagnostics", "boolean"),
   spec("pypi_url", "string"),
+  spec("pypi_mirrors", vim.islist),
   spec("pypi_cache_ttl", "number", { min = 1 }),
   spec("osv_url", "string"),
   spec("osv_cache_ttl", "number", { min = 1 }),
