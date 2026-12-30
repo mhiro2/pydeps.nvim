@@ -65,7 +65,7 @@ is still being read the marker stays pending and the locked version is still sho
 Universal lockfiles retain every name/version/source identity. Inline versions are
 projected using the environment context (the detected Python environment unless
 `:PyDepsContext` overrides it); ambiguous forks remain unresolved
-until their markers can select one identity. This is a lockfile view, not a report
+until their markers or the selected extras and groups settle on one identity. This is a lockfile view, not a report
 of packages already installed. Audits cover all locked versions regardless of the
 current environment. Conditional dependency edges retain versions, sources, markers,
 extras, and development groups; optional paths require their extra/group selection.
@@ -288,7 +288,7 @@ require("blink.cmp").setup({
   - `reset [field]` drops every override or one field
   - Dependencies outside the selection, or whose marker is false, are shown as inactive; Info explains why, e.g. `sys_platform == "win32" is false (sys_platform is "darwin")`
   - The context is a view of the lock's selection, not a check that wheels exist for the target platform
-  - Versions that fork on `tool.uv.conflicts` stay unresolved even when the context selects one side of the conflict
+  - Versions that fork on `tool.uv.conflicts` (e.g. a `cpu` and a `gpu` extra pinning different `torch` builds) resolve once the context selects one side; until then, and for conflicts of other workspace members, they stay unresolved
 - `:PyDepsInfo` — inspect dependency under cursor
 - `:PyDepsAudit` — audit every distinct locked name/version against OSV, including all universal resolution forks
   - Failed and unscanned packages are listed separately, never counted as clean scans

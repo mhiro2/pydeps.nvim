@@ -186,6 +186,16 @@ local function evaluate(node, env)
   end
   local variable = node.left.kind == "ident" and node.left or node.right
   local field = fields[variable.value]
+  if field == "extra" and env.conflicts and (node.op == "==" or node.op == "!=") then
+    -- Conflict markers in uv.lock test membership: several extras and groups
+    -- can be active at once, so `extra` has no single value there.
+    local literal = variable == node.left and node.right or node.left
+    local active = env.conflicts[normalize_extra(literal.value)]
+    if active == nil then
+      return nil, "pending"
+    end
+    return active == (node.op == "==")
+  end
   local left, right = node.left.value, node.right.value
   if node.left.kind == "ident" then
     left = env[node.left.value]
@@ -313,6 +323,8 @@ function M.field_names()
 end
 
 ---Evaluate a marker without guessing missing environment values.
+---`env.conflicts` maps the names uv.lock encodes for `tool.uv.conflicts` members to
+---whether each is active; `extra` comparisons then look the name up in it.
 ---@param marker? string
 ---@param env? table<string, any>
 ---@return boolean? result

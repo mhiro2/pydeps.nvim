@@ -190,4 +190,13 @@ T["explain names the comparisons that make a marker false with their current val
   MiniTest.expect.equality(markers.explain("sys_platform ==", current), {})
 end
 
+T["extra comparisons look conflict members up when their states are known"] = function()
+  local current = { conflicts = { ["extra-3-app-cpu"] = true, ["extra-3-app-gpu"] = false } }
+  MiniTest.expect.equality(markers.evaluate("extra == 'extra-3-app-cpu'", current), true)
+  MiniTest.expect.equality(markers.evaluate("extra != 'extra-3-app-cpu'", current), false)
+  MiniTest.expect.equality(markers.evaluate("extra == 'extra-3-app-gpu'", current), false)
+  MiniTest.expect.equality(markers.evaluate("'extra-3-app-gpu' != extra", current), true)
+  MiniTest.expect.equality({ markers.evaluate("extra == 'group-3-app-dev'", current) }, { nil, "pending" })
+end
+
 return T

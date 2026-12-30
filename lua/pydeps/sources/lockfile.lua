@@ -17,6 +17,12 @@ local M = {}
 ---@field packages table<string, PyDepsLockPackage> Universal package identities
 ---@field by_name table<string, string[]>
 ---@field graph table<string, string[]>
+---@field conflicts PyDepsLockConflict[][] Sets of extras and groups that cannot be active together
+
+---@class PyDepsLockConflict
+---@field package string
+---@field extra? string
+---@field group? string
 
 local function source_key(source)
   local entries = {}
@@ -65,7 +71,149 @@ local function selects(selection, name)
   return selection == nil or vim.tbl_contains(selection, util.normalize_package_name(name))
 end
 
+-- Name uv encodes for a conflict member in markers, e.g. `extra-3-app-cpu`.
+local function conflict_key(item)
+  local kind = item.extra and "extra" or item.group and "group" or "project"
+  local name = item.extra or item.group
+  return string.format("%s-%d-%s", kind, #item.package, item.package) .. (name and ("-" .. name) or "")
+end
+
+-- Whether each conflicting extra and group is active, keyed by its marker name.
+-- Members of an unset selection are left out: they cannot all be active, and
+-- which one is stays unknown unless the selection activates a rival.
+local function conflict_states(data, env, project_name)
+  local states = {}
+  for _, set in ipairs(data.conflicts) do
+    for _, item in ipairs(set) do
+      if item.package == project_name then
+        if item.extra and env.extras then
+          states[conflict_key(item)] = selects(env.extras, item.extra)
+        elseif item.group and env.dependency_groups then
+          states[conflict_key(item)] = selects(env.dependency_groups, item.group)
+        elseif not item.extra and not item.group then
+          states[conflict_key(item)] = true
+        end
+      end
+    end
+  end
+  local excluded = {}
+  for _, set in ipairs(data.conflicts) do
+    local active = vim.iter(set):any(function(item)
+      return states[conflict_key(item)] == true
+    end)
+    for _, item in ipairs(active and set or {}) do
+      if states[conflict_key(item)] == nil then
+        excluded[conflict_key(item)] = false
+      end
+    end
+  end
+  return vim.tbl_extend("keep", states, excluded)
+end
+
+-- Whether an extra or group belongs to a conflict set of the project.
+local function conflicting(data, project_name, kind, name)
+  for _, set in ipairs(data.conflicts or {}) do
+    for _, item in ipairs(set) do
+      if item.package == project_name and item[kind] == name then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+-- Identities the project certainly installs, found by following edges whose
+-- section and marker are known to be active. An environment holds one version
+-- of a package, so the only identity reached here settles a fork.
+local function certain_identities(data, env, project_id, usable)
+  local project_name = data.packages[project_id].name
+  local reached, extras, queue = { [project_id] = true }, {}, { project_id }
+
+  local function enabled(id, edge)
+    if edge.kind == "runtime" or (extras[id] and extras[id][edge.group] and edge.kind == "optional") then
+      return true
+    elseif id ~= project_id then
+      return false
+    end
+    local kind = edge.kind == "optional" and "extra" or "group"
+    local selection = env[kind == "extra" and "extras" or "dependency_groups"]
+    if selection == nil and conflicting(data, project_name, kind, edge.group) then
+      return false
+    end
+    return selects(selection, edge.group)
+  end
+
+  -- An edge names its version and source whenever the lock holds several.
+  local function target(edge)
+    local found
+    for _, id in ipairs(data.by_name[edge.name] or {}) do
+      if usable[id] and matches(data.packages[id], edge) then
+        if found then
+          return nil
+        end
+        found = id
+      end
+    end
+    return found
+  end
+
+  while #queue > 0 do
+    local id = table.remove(queue)
+    for _, edge in ipairs(data.packages[id].dependencies or {}) do
+      local child = enabled(id, edge)
+        and (not edge.marker or markers.evaluate(edge.marker, env) == true)
+        and target(edge)
+      if child then
+        local grew = not reached[child]
+        reached[child] = true
+        for _, extra in ipairs(edge.extra or {}) do
+          extras[child] = extras[child] or {}
+          grew = grew or not extras[child][extra]
+          extras[child][extra] = true
+        end
+        if grew then
+          queue[#queue + 1] = child
+        end
+      end
+    end
+  end
+  return reached
+end
+
+-- Settle forked packages that the project reaches in exactly one version.
+local function settle_forks(data, env, project_id, candidates, selected, resolved, ambiguous)
+  local usable = {}
+  for _, entries in pairs(candidates) do
+    for _, entry in ipairs(entries) do
+      usable[entry.id] = true
+    end
+  end
+  local reached = certain_identities(data, env, project_id, usable)
+  for name in pairs(ambiguous) do
+    local ids = vim.tbl_filter(function(entry)
+      return reached[entry.id]
+    end, candidates[name])
+    if #ids == 1 then
+      selected[name] = ids[1].id
+      resolved[name] = data.packages[ids[1].id].version
+      ambiguous[name] = nil
+    end
+  end
+end
+
 local function compute_projection(data, env)
+  local project_id
+  for id, pkg in pairs(data.packages or {}) do
+    if is_project_package(pkg) then
+      project_id = id
+    end
+  end
+  if project_id and #(data.conflicts or {}) > 0 then
+    env = vim.tbl_extend("force", {}, env, {
+      conflicts = conflict_states(data, env, data.packages[project_id].name),
+    })
+  end
+
   local selected, resolved, ambiguous = {}, {}, {}
   local candidates = {}
   for id, pkg in pairs(data.packages or {}) do
@@ -82,6 +230,9 @@ local function compute_projection(data, env)
     else
       ambiguous[name] = true
     end
+  end
+  if project_id and next(ambiguous) then
+    settle_forks(data, env, project_id, candidates, selected, resolved, ambiguous)
   end
   -- Only packages the project reaches may request extras, so an extra or group
   -- left out of the context cannot enable edges further down. Without a
@@ -222,7 +373,7 @@ local function scan_collection(text, scan)
 end
 
 local function parse_lines(lines)
-  local packages, current, section = {}, nil, nil
+  local packages, conflicts, current, section = {}, {}, nil, nil
   local pending_key, pending_parts, pending_scan
   local function finish()
     if current and current.name then
@@ -231,6 +382,9 @@ local function parse_lines(lines)
     end
   end
   local function assign(key, parsed)
+    if not section and key == "conflicts" then
+      conflicts = parsed
+    end
     if not current then
       return
     end
@@ -279,8 +433,10 @@ local function parse_lines(lines)
         pending_key, pending_parts, pending_scan = nil, nil, nil
       end
     elseif
-      current
-      and (section == "package" or section == "package.optional-dependencies" or section == "package.dev-dependencies")
+      not section
+      or section == "package"
+      or section == "package.optional-dependencies"
+      or section == "package.dev-dependencies"
     then
       local key, text = line:match("^%s*([%w_-]+)%s*=%s*(.+)$")
       if not key then
@@ -296,7 +452,8 @@ local function parse_lines(lines)
           or key == "source"
           or key == "resolution-markers"
           or key == "dependencies"
-          or section ~= "package"
+          or key == "conflicts"
+          or (section and section ~= "package")
         )
       then
         local scan = { depth = 0 }
@@ -313,7 +470,7 @@ local function parse_lines(lines)
     end
   end
   finish()
-  local data = { packages = packages, by_name = {} }
+  local data = { packages = packages, by_name = {}, conflicts = conflicts }
   for id, pkg in pairs(packages) do
     data.by_name[pkg.name] = data.by_name[pkg.name] or {}
     table.insert(data.by_name[pkg.name], id)
