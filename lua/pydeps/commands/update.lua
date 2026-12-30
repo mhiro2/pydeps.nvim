@@ -2,6 +2,7 @@ local buffer_context = require("pydeps.core.buffer_context")
 local cache = require("pydeps.core.cache")
 local edit = require("pydeps.sources.pyproject_edit")
 local resolve = require("pydeps.commands.resolve")
+local source = require("pydeps.core.source")
 local update_plan = require("pydeps.core.update_plan")
 local util = require("pydeps.util")
 local version = require("pydeps.core.version")
@@ -280,6 +281,11 @@ local function update_dependency(bufnr, dep)
   end
 
   local name = util.normalize_package_name(dep.name)
+  local origin = source.resolver(bufnr, root).origin(dep)
+  if origin.kind == "path" or origin.kind == "workspace" or origin.kind == "url" then
+    vim.notify(("pydeps: %s has no releases to update to (%s)"):format(name, origin.detail), vim.log.levels.WARN)
+    return
+  end
   local locked = locked_versions(lock, name)
   local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
   local python = update_plan.python_floor(project_requires_python(bufnr))
@@ -296,6 +302,7 @@ local function update_dependency(bufnr, dep)
       spec = dep.spec,
       locked = locked,
       meta = meta,
+      meta_note = not origin.public and ("PyPI not checked; source is " .. origin.detail) or nil,
       python = python,
       dry_run = dry_run,
     })
@@ -303,10 +310,14 @@ local function update_dependency(bufnr, dep)
   end
 
   vim.notify("pydeps: planning update for " .. name, vim.log.levels.INFO)
-  require("pydeps.providers.pypi").get(name, function(data)
-    meta = data
+  if origin.public then
+    require("pydeps.providers.pypi").get(name, function(data)
+      meta = data
+      finish()
+    end)
+  else
     finish()
-  end)
+  end
   require("pydeps.providers.uv").resolve({
     root = root,
     args = { "--dry-run", "--upgrade-package", name },

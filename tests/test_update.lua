@@ -121,6 +121,43 @@ T["update refuses direct references without fetching or editing"] = function()
   end
 end
 
+T["update plans a private package with uv alone"] = function()
+  local spy = stub_update()
+  local _, path = open_project({ "internal-sdk>=1" })
+  vim.fn.writefile({
+    "[[package]]",
+    'name = "internal-sdk"',
+    'version = "1.0"',
+    'source = { registry = "https://pkgs.example/simple" }',
+  }, vim.fs.dirname(path) .. "/uv.lock")
+
+  require("pydeps.commands.update").run("internal-sdk")
+  MiniTest.expect.equality(spy.pypi, {})
+  spy.respond(nil, { ok = true, code = 0, stderr = "Update internal-sdk v1.0 -> v1.2" })
+
+  MiniTest.expect.equality(spy.menu.header, {
+    "declared  internal-sdk>=1",
+    "locked    1.0",
+    "PyPI not checked; source is pkgs.example (https://pkgs.example/simple)",
+  })
+  MiniTest.expect.equality(#spy.menu.items, 1)
+  MiniTest.expect.equality(spy.menu.items[1].label, "1.0 -> 1.2  keep declaration (resolved by uv)")
+end
+
+T["update has nothing to offer for a path dependency"] = function()
+  local spy = stub_update()
+  local bufnr, path = open_project({ "my-library" })
+  vim.fn.writefile({ "[tool.uv.sources]", 'my-library = { path = "../my-library" }' }, path, "a")
+  vim.cmd("edit!")
+
+  require("pydeps.commands.update").run("my-library")
+
+  MiniTest.expect.equality(notified(spy, "no releases to update to %(path %.%./my%-library%)"), true)
+  MiniTest.expect.equality(spy.pypi, {})
+  MiniTest.expect.equality(spy.uv, {})
+  MiniTest.expect.equality(vim.bo[bufnr].modified, false)
+end
+
 T["update asks for a saved pyproject.toml because uv plans from disk"] = function()
   local spy = stub_update()
   local bufnr = open_project({ "requests>=2" })

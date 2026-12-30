@@ -1,6 +1,7 @@
 local lockfile = require("pydeps.sources.lockfile")
 local project = require("pydeps.core.project")
 local pyproject = require("pydeps.sources.pyproject")
+local toml = require("pydeps.sources.toml")
 local util = require("pydeps.util")
 local uv = vim.uv
 
@@ -17,6 +18,12 @@ local M = {}
 
 ---@type table<integer, PyDepsPyprojectCacheEntry>
 local buf_cache = {}
+
+---@type table<integer, { tick: integer, data: table }>
+local toml_buf_cache = {}
+
+---@type table<string, { mtime: integer, size: integer, data: table }>
+local toml_cache = {}
 
 ---@type table<string, PyDepsLockfileCacheEntry>
 local lock_cache = {}
@@ -63,11 +70,12 @@ local function schedule_lockfile_parse(root, path)
     return
   end
   lock_pending[path] = true
+  -- Stamp the data with the state before the read: if the file is replaced
+  -- meanwhile, the next lookup sees a different state and reads it again.
+  local mtime, size = stat_key(uv.fs_stat(path))
   lockfile.parse_async(path, function(data)
     lock_pending[path] = nil
     if data then
-      local stat = uv.fs_stat(path)
-      local mtime, size = stat_key(stat)
       lock_cache[path] = { mtime = mtime or 0, size = size or 0, data = data }
     end
     emit_lockfile_update(root, path)
@@ -100,6 +108,40 @@ end
 ---@param bufnr integer
 function M.invalidate_pyproject(bufnr)
   buf_cache[bufnr] = nil
+  toml_buf_cache[bufnr] = nil
+end
+
+---Decoded TOML document, read from the buffer when it is a pyproject.toml.
+---@param path? string
+---@param bufnr? integer
+---@return table data Empty when there is nothing to read; callers must not mutate it
+function M.get_toml(path, bufnr)
+  if bufnr and vim.api.nvim_buf_is_valid(bufnr) and util.is_pyproject(vim.api.nvim_buf_get_name(bufnr)) then
+    local tick = vim.api.nvim_buf_get_changedtick(bufnr)
+    local cached = toml_buf_cache[bufnr]
+    if not cached or cached.tick ~= tick then
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      cached = { tick = tick, data = toml.decode(table.concat(lines, "\n") .. "\n") }
+      toml_buf_cache[bufnr] = cached
+    end
+    return cached.data
+  end
+
+  local mtime, size = stat_key(path and uv.fs_stat(path))
+  if not path or not mtime then
+    return {}
+  end
+  local cached = toml_cache[path]
+  if not cached or not stat_matches(cached.mtime, cached.size, mtime, size) then
+    local file = io.open(path, "r")
+    if not file then
+      return {}
+    end
+    cached = { mtime = mtime, size = size, data = toml.decode(file:read("*a") or "") }
+    file:close()
+    toml_cache[path] = cached
+  end
+  return cached.data
 end
 
 ---@param root string

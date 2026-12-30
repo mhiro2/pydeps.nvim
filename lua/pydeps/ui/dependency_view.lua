@@ -1,6 +1,7 @@
 local config = require("pydeps.config")
 local context = require("pydeps.core.context")
 local markers = require("pydeps.core.markers")
+local source = require("pydeps.core.source")
 local ui_shared = require("pydeps.ui.shared")
 local status = require("pydeps.ui.status")
 
@@ -14,6 +15,7 @@ local M = {}
 ---@field marker string?
 ---@field current_env PyDepsEnv
 ---@field resolved string?
+---@field origin PyDepsOrigin
 ---@field latest string?
 ---@field meta? PyDepsPyPIMeta
 ---@field pending? "searching"|"loading"
@@ -25,9 +27,9 @@ local M = {}
 ---@field inactive_reasons string[] Why the context leaves the dependency out
 ---@field marker_status? "invalid"|"unknown"|"pending"
 ---@field yanked boolean
----@field class? "ok"|"update"|"major"|"inactive"|"yanked"|"lock_mismatch"|"pin_not_found"|"searching"|"loading"|"unknown"
+---@field class? "ok"|"resolved"|"update"|"major"|"inactive"|"yanked"|"lock_mismatch"|"pin_not_found"|"searching"|"loading"|"unknown"
 ---@field pinned_version? string
----@field base_class? "ok"|"update"|"major"|"inactive"|"yanked"|"lock_mismatch"|"pin_not_found"|"searching"|"loading"|"unknown"
+---@field base_class? "ok"|"resolved"|"update"|"major"|"inactive"|"yanked"|"lock_mismatch"|"pin_not_found"|"searching"|"loading"|"unknown"
 ---@field base_pinned_version? string
 ---@field status_kind "ok"|"update"|"warn"|"error"|"inactive"|"unknown"
 ---@field status_text string
@@ -40,6 +42,7 @@ local M = {}
 ---@field current_env? PyDepsEnv
 ---@field resolved? PyDepsResolved
 ---@field resolved_version? string
+---@field origin? PyDepsOrigin Defaults to public PyPI
 ---@field meta? PyDepsPyPIMeta
 ---@field pending? "searching"|"loading"
 ---@field lockfile_missing? boolean
@@ -100,6 +103,9 @@ local function summarize_status(class, resolved)
   if class == "unknown" or class == nil then
     return "unknown", "unknown", ui_shared.icon_for("unknown"), nil, false
   end
+  if class == "resolved" then
+    return "ok", "active", ui_shared.icon_for("ok"), nil, false
+  end
   return "ok", "active", ui_shared.icon_for("ok"), resolved and "(up-to-date)" or nil, false
 end
 
@@ -116,19 +122,25 @@ function M.build(dep, opts)
     resolved = opts.resolved[dep.name]
   end
 
-  local meta = opts.meta
-  if meta == nil and pypi_provider and pypi_provider.get_cached then
+  -- PyPI metadata under the same name describes an unrelated package when the
+  -- dependency comes from elsewhere.
+  local origin = opts.origin or source.PYPI
+  local meta = origin.public and opts.meta or nil
+  if origin.public and meta == nil and pypi_provider and pypi_provider.get_cached then
     meta = pypi_provider.get_cached(dep.name)
   end
 
   local latest = latest_from_meta(meta, pypi_provider)
   local lockfile_missing = opts.lockfile_missing == true
   local lockfile_loading = opts.lockfile_loading == true
-  local pending = opts.pending
+  local pending = origin.public and opts.pending or nil
   if pending == nil and lockfile_loading and resolved == nil then
     pending = "loading"
   end
-  local unresolved = resolved == nil and meta ~= nil and not lockfile_missing and not lockfile_loading
+  local unresolved = resolved == nil
+    and (meta ~= nil or not origin.public)
+    and not lockfile_missing
+    and not lockfile_loading
   local marker = ui_shared.extract_marker(dep.spec)
   local active, marker_status = status.is_active(dep, current_env)
   local inactive_reasons = {}
@@ -158,6 +170,7 @@ function M.build(dep, opts)
     pending = pending,
     latest = latest,
     resolved = resolved,
+    unchecked = not origin.public,
   })
   local base_classified = status.classify({
     active = active,
@@ -178,6 +191,7 @@ function M.build(dep, opts)
     marker = marker,
     current_env = current_env,
     resolved = resolved,
+    origin = origin,
     latest = latest,
     meta = meta,
     pending = pending,

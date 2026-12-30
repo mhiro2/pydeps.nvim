@@ -9,9 +9,10 @@ CONTENTS                                                      *pydeps-contents*
   4. Setup ....................................... |pydeps-setup|
   5. Commands .................................... |pydeps-commands|
   6. Configuration ............................... |pydeps-config|
-  7. Completion .................................. |pydeps-completion|
-  8. Highlights .................................. |pydeps-highlights|
-  9. License ..................................... |pydeps-license|
+  7. Package sources ............................. |pydeps-sources|
+  8. Completion .................................. |pydeps-completion|
+  9. Highlights .................................. |pydeps-highlights|
+  10. License .................................... |pydeps-license|
 
 ==============================================================================
 1. INTRODUCTION                                           *pydeps-introduction*
@@ -42,6 +43,8 @@ Key Features:
   • Dependency tree inspection ("why is this installed?")
   • Lockfile diff view (before/after resolve)
   • PyPI-aware dependency info and diagnostics
+  • Source-aware lookups: private, Git, path and workspace packages are
+    never looked up on PyPI or OSV (|pydeps-sources|)
   • Completion for packages, versions, extras, and groups
 
 Universal lockfiles preserve every name/version/source identity and their
@@ -141,6 +144,9 @@ pydeps.setup({opts})                                           *pydeps.setup()*
     Yanked releases and prereleases are not offered. Notes in the menu
     explain what was left out, such as a latest release that needs a newer
     Python or a dry run uv could not resolve.
+    Packages from a private index or Git only offer the version uv resolves;
+    path and workspace dependencies have nothing to update
+    (|pydeps-sources|).
     Picking a candidate runs `uv lock` and shows the lockfile diff. A
     declaration change is written to pyproject.toml before locking and
     restored if uv cannot lock it.
@@ -217,6 +223,8 @@ pydeps.setup({opts})                                           *pydeps.setup()*
     Show detailed information about the dependency under cursor:
       • spec: Version constraint from pyproject.toml
       • resolved: Version from uv.lock
+      • source: Index, Git, path or workspace member the package comes from,
+        when it is not public PyPI (|pydeps-sources|)
       • latest: Latest version from PyPI
       • lock: Whether lock is up-to-date or out-of-date
       • markers: PEP 508 marker expression (if present)
@@ -226,7 +234,9 @@ pydeps.setup({opts})                                           *pydeps.setup()*
 
 :PyDepsAudit                                                    *:PyDepsAudit*
     Audit every distinct name/version in the universal uv.lock against OSV,
-    including forks for other platforms. Duplicate sources are queried once.
+    including forks for other platforms. Only packages from public PyPI are
+    sent; others are listed as not scanned with their source, and workspace
+    members are left out as the project's own code (|pydeps-sources|).
     Failed and unscanned packages are listed separately and are never
     counted as clean scans. A failed request retains its error during the
     60-second retry backoff.
@@ -318,6 +328,7 @@ ui                                 (table)
           package = "",
           spec = "",
           lock = "",
+          source = "",
           latest = "",
           extras = "",
           markers = "󰍶",
@@ -370,6 +381,13 @@ diagnostic_severity                 (table)
 pypi_url                            (string, default: "https://pypi.org/pypi")
     PyPI base URL for package information.
 
+pypi_mirrors                        (table, default: {})
+    Index URLs that serve the same packages as public PyPI, such as a caching
+    proxy configured as uv's default index. Packages locked from them are
+    looked up on `pypi_url` and OSV like those from PyPI itself. See
+    |pydeps-sources|. >lua
+      pypi_mirrors = { "https://pypi.mirror.example/simple" }
+<
 pypi_cache_ttl                      (number, default: 3600)
     Time to live for PyPI cache in seconds.
 
@@ -421,7 +439,44 @@ osv_cache_ttl                       (number, default: 3600)
     Time to live for OSV cache in seconds.
 
 ==============================================================================
-7. COMPLETION                                               *pydeps-completion*
+7. PACKAGE SOURCES                                            *pydeps-sources*
+
+A package that does not come from public PyPI may share its name with an
+unrelated public one, and its name may be confidential. pydeps works out the
+source of every dependency from [tool.uv.sources], direct references and
+uv.lock, and only looks up public packages.
+
+  Source          Badge and |:PyDepsInfo|           PyPI and OSV~
+  Public PyPI     locked and latest version       yes
+  Private index   locked version, index name      no
+  Git             locked version, commit          no
+  Path            locked version, path            no
+  Workspace       locked version, member name     no
+
+Index names come from `[[tool.uv.index]]` or uv.toml; other indexes are shown
+by host. Until a package is locked from a source declared for it, it counts as
+private.
+
+A dependency whose source is neither declared nor locked is only looked up
+when the project uses nothing but public PyPI: no other index in
+pyproject.toml, uv.toml (project, user and system), uv's `UV_*INDEX*`
+variables, or uv.lock. While uv.lock is being read, such names wait for it.
+
+Completion follows the same rules. Package names are only searched on PyPI in
+projects that use nothing but public PyPI, and not for prefixes of names known
+to be private. Versions and extras of private packages are the ones uv.lock
+records.
+
+A registry other than https://pypi.org/simple counts as private, including a
+proxy of PyPI. List such proxies in `pypi_mirrors` to enable lookups:
+>lua
+  require("pydeps").setup({
+    pypi_mirrors = { "https://pypi.mirror.example/simple" },
+  })
+<
+
+==============================================================================
+8. COMPLETION                                               *pydeps-completion*
 
 pydeps.nvim provides completion for:
   • Package names (from PyPI search)
@@ -451,6 +506,7 @@ Completion types:~
     Example: requests; platform_system == 'Linux'
 
 Completion sources actual release versions and extras from PyPI metadata.
+Packages from other sources complete from uv.lock instead (|pydeps-sources|).
 
 nvim-cmp~
 >lua
@@ -478,7 +534,7 @@ blink.cmp~
 <
 
 ==============================================================================
-8. HIGHLIGHTS                                                 *pydeps-highlights*
+9. HIGHLIGHTS                                                 *pydeps-highlights*
 
 pydeps.nvim uses treesitter-based highlight groups for a modern, theme-
 consistent appearance. All highlights can be customized using |:highlight|.
@@ -516,7 +572,8 @@ PyDepsInactive              Inactive dependency (default: @comment)
 PyDepsLockMismatch          Lock mismatch (default: DiagnosticWarn)
 PyDepsPinNotFound           Pin not found (default: DiagnosticError)
 PyDepsUnknown               Unknown status (default: DiagnosticInfo)
-PyDepsResolved              Resolved version (default: @comment)
+PyDepsResolved              Version locked from a source other than PyPI
+                            (default: @comment)
 PyDepsMissing               Missing dependency (default: DiagnosticWarn)
 PyDepsLabel                 Label text (default: @comment)
 PyDepsSearching             Searching status (default: DiagnosticInfo)
@@ -546,7 +603,7 @@ Customize highlights after setup using |:highlight| or |vim.api.nvim_set_hl()|:
 <
 
 ==============================================================================
-9. LICENSE                                                     *pydeps-license*
+10. LICENSE                                                    *pydeps-license*
 
 MIT License
 

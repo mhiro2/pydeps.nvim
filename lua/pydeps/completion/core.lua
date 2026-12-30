@@ -2,6 +2,8 @@ local lockfile = require("pydeps.sources.lockfile")
 ---@class PyDepsCompletionContext
 ---@field kind string
 ---@field name? string
+---@field spec string
+---@field section string Dependency section, as in `PyDepsDependency.group`
 ---@field marker_field? string
 ---@field quote? string Quote to wrap an inserted marker value in, when the user has not typed one
 ---@field prefix string
@@ -14,6 +16,7 @@ local completion_scan = require("pydeps.completion.scan")
 local cache = require("pydeps.core.cache")
 local markers = require("pydeps.core.markers")
 local project = require("pydeps.core.project")
+local source = require("pydeps.core.source")
 local util = require("pydeps.util")
 local pypi = require("pydeps.providers.pypi")
 local ts_toml = require("pydeps.treesitter.toml")
@@ -163,7 +166,8 @@ local function detect_context(bufnr, cursor)
   local col = cursor[2] + 1
   local line = get_line(bufnr, line_num)
   local ctx = completion_scan.string_context(line, col)
-  if not ctx or not ts_toml.dependency_section_at(bufnr, line_num - 1, ctx.start_col - 1) then
+  local section = ctx and ts_toml.dependency_section_at(bufnr, line_num - 1, ctx.start_col - 1)
+  if not ctx or not section then
     return nil
   end
   local value = ctx.value
@@ -201,12 +205,63 @@ local function detect_context(bufnr, cursor)
   return {
     kind = kind,
     name = name,
+    spec = value,
+    section = section,
     marker_field = marker_field,
     quote = (kind == "marker_value" and not quoted) and (ctx.quote == '"' and "'" or '"') or nil,
     prefix = prefix,
     token_prefix = token_prefix,
     range = make_range(line_num, start_col, end_col),
   }
+end
+
+---Versions and extras of a package that uv.lock records.
+---@param root? string
+---@param name string
+---@return { versions: string[], extras: string[] }
+local function locked_candidates(root, name)
+  local versions, extras = {}, {}
+  local lock_data = root and cache.get_lockfile(root, { sync = true }) or {}
+  for _, id in ipairs((lock_data.by_name or {})[name] or {}) do
+    local pkg = lock_data.packages[id]
+    versions[#versions + 1] = pkg.version
+    for _, edge in ipairs(pkg.dependencies) do
+      extras[#extras + 1] = edge.kind == "optional" and edge.group or nil
+    end
+  end
+  return { versions = unique(versions), extras = unique(extras) }
+end
+
+---@param ctx PyDepsCompletionContext
+---@return { name: string, spec: string, group: string }
+local function dependency(ctx)
+  return { name = ctx.name, spec = ctx.spec, group = ctx.section }
+end
+
+---@param bufnr integer
+---@param ctx PyDepsCompletionContext
+---@param prefix string
+---@return boolean
+local function may_search(bufnr, ctx, prefix)
+  local resolver = source.resolver(bufnr, project.find_root(bufnr), { sync = true })
+  return resolver.searchable(prefix) and (not ctx.name or resolver.origin(dependency(ctx)).public)
+end
+
+---Fetch PyPI metadata for the completed package, or only pass on what the lock
+---knows when the package does not come from public PyPI.
+---@param bufnr integer
+---@param ctx PyDepsCompletionContext
+---@param callback fun(meta?: PyDepsPyPIMeta, locked: { versions: string[], extras: string[] })
+local function with_metadata(bufnr, ctx, callback)
+  local root = project.find_root(bufnr)
+  local locked = locked_candidates(root, ctx.name)
+  if not source.resolver(bufnr, root, { sync = true }).origin(dependency(ctx)).public then
+    callback(nil, locked)
+    return
+  end
+  pypi.get(ctx.name, function(meta)
+    callback(meta, locked)
+  end)
 end
 
 ---@param bufnr integer
@@ -223,7 +278,11 @@ function M.complete(bufnr, cursor, callback)
     local local_names = local_package_names(bufnr)
     local completion_opts = config.options.completion or {}
     local search_prefix = ctx.token_prefix or ctx.prefix
-    if completion_opts.pypi_search and #search_prefix >= (completion_opts.pypi_search_min or 2) then
+    if
+      completion_opts.pypi_search
+      and #search_prefix >= (completion_opts.pypi_search_min or 2)
+      and may_search(bufnr, ctx, search_prefix)
+    then
       pypi.search(search_prefix, function(results)
         local combined = {}
         local sources = {}
@@ -261,8 +320,8 @@ function M.complete(bufnr, cursor, callback)
   end
 
   if ctx.kind == "version" and ctx.name then
-    pypi.get(ctx.name, function(meta)
-      local versions = meta and pypi.sorted_versions(meta) or {}
+    with_metadata(bufnr, ctx, function(meta, locked)
+      local versions = meta and pypi.sorted_versions(meta) or locked.versions
       local item_meta = completion_items.uniform_meta(versions, "version", ctx.name)
       callback({
         items = completion_items.as_items(versions, ctx.range, completion_items.kinds.Value, item_meta),
@@ -273,8 +332,8 @@ function M.complete(bufnr, cursor, callback)
   end
 
   if ctx.kind == "extra" and ctx.name then
-    pypi.get(ctx.name, function(meta)
-      local extras = (meta and meta.info and meta.info.provides_extra) or {}
+    with_metadata(bufnr, ctx, function(meta, locked)
+      local extras = (meta and meta.info and meta.info.provides_extra) or locked.extras
       local item_meta = completion_items.uniform_meta(extras, "extra", ctx.name)
       callback({
         items = completion_items.as_items(extras, ctx.range, completion_items.kinds.EnumMember, item_meta),
@@ -295,8 +354,8 @@ function M.complete(bufnr, cursor, callback)
   end
 
   if ctx.kind == "marker_value" then
-    local values, detail, source = marker_value_candidates(bufnr, ctx.marker_field)
-    local item_meta = completion_items.uniform_meta(values, detail, source)
+    local values, detail, origin = marker_value_candidates(bufnr, ctx.marker_field)
+    local item_meta = completion_items.uniform_meta(values, detail, origin)
     if ctx.quote then
       for value, meta in pairs(item_meta) do
         meta.new_text = ctx.quote .. value .. ctx.quote

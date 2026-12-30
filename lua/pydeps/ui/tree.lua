@@ -188,7 +188,7 @@ function M.setup_keymaps(buf, lines, opts)
       local dep = { name = pkg, spec = version and "===" .. version or nil }
 
       local info_mod = require("pydeps.ui.info")
-      info_mod.show(dep, version, { lockfile_missing = missing })
+      info_mod.show(dep, version, { lockfile_missing = missing, root = root })
     else
       vim.notify("pydeps: no package on this line", vim.log.levels.WARN)
     end

@@ -44,6 +44,7 @@ function M.view(overrides)
     marker = nil,
     current_env = { python_version = "3.11" },
     resolved = "1.0.0",
+    origin = { kind = "pypi", public = true },
     latest = "1.0.0",
     meta = {
       info = {
@@ -168,6 +169,9 @@ function M.stub_cache(opts)
   helpers.stub_module("pydeps.core.cache", {
     get_pyproject = function()
       return { dep }
+    end,
+    get_toml = function()
+      return {}
     end,
     get_lockfile = function()
       return lock_data, opts.missing_lockfile == true, opts.lockfile_loading == true

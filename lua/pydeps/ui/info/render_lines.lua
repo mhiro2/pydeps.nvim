@@ -159,7 +159,13 @@ function M.build_lines(view, opts)
     table.insert(lines, format_line(ui_shared.icon_for("lock"), "lock", "(not found)"))
   end
 
+  local public = view.origin.public
+  if not public then
+    table.insert(lines, format_line(ui_shared.icon_for("source"), "source", view.origin.detail))
+  end
+
   local latest_version = view.latest
+    or not public and "(not checked)"
     or ((view.meta or (opts and opts.metadata_fetched)) and "(not found)" or "(loading...)")
   local latest_suffix = status.show_latest_warning and "(update available)" or nil
   table.insert(lines, format_line(ui_shared.icon_for("latest"), "latest", latest_version, latest_suffix))
@@ -186,6 +192,10 @@ function M.build_lines(view, opts)
 
   local deps_count = get_deps_count(lock_data, dep.name)
   table.insert(lines, format_line(ui_shared.icon_for("deps"), "deps", tostring(deps_count), "(Enter: Why, gT: Tree)"))
+
+  if not public then
+    return lines
+  end
 
   local pypi_url = config.options.pypi_url .. "/" .. dep.name
   if view.meta and view.meta.info and view.meta.info.version then

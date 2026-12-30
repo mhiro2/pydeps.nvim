@@ -223,7 +223,11 @@ T["setup_keymaps badges from the project and acts on the package under the curso
   vim.api.nvim_win_set_cursor(0, { 1, 0 })
   maps["i"]()
   MiniTest.expect.equality(shown, {
-    { dep = { name = "requests", spec = "===2.31.0" }, version = "2.31.0", opts = { lockfile_missing = false } },
+    {
+      dep = { name = "requests", spec = "===2.31.0" },
+      version = "2.31.0",
+      opts = { lockfile_missing = false, root = dir },
+    },
   })
 end
 
