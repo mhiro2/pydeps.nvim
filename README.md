@@ -43,38 +43,18 @@ pydeps.nvim brings the **crates.nvim workflow to Python** with a focus on what w
 
 ## ✨ Features
 
-### Core
-
-- 🔒 **Lockfile-first view**: show **resolved** versions from `uv.lock`
-- 🧭 **Why-installed tracing**: understand **dependency provenance**
-- 🧪 **PEP 508 aware**: markers for Python version, platform, extras, and groups
-- 🎛️ **Shared environment context**: pick the Python, platform, extras, and groups that badges, Info, Why, and Tree all evaluate
-- 🧩 **Inline badges**: section-aligned, comment-aware UI with icons & highlights
+- 🧩 **Inline badges**: resolved and latest versions next to each dependency
+- 🧭 **Why-installed tracing**: see which declared dependencies pull a package in
+- 🎛️ **Shared environment context**: pick the Python, platform, extras, and groups every view evaluates
+- 📦 **Planned updates**: compare candidates, including the one `uv` resolves, before anything is locked
 - ⚡ **Review-first resolve**: `uv lock` + lockfile diff before committing
 - 🧰 **Mismatch detection**: pin vs resolved version + yanked checks on PyPI
 - 🔐 **Security audit**: lockfile-wide vulnerability scan via OSV
-
-Marker comparisons preserve case, and `in`/`not in` are substring membership on every
-field. Ordering comparisons on version fields support PEP 440 ordering, compatible
-releases (`~=`), wildcards, and arbitrary equality (`===`). Invalid markers and unknown
-fields are reported and drop the dependency to an unknown state; while the environment
-is still being read the marker stays pending and the locked version is still shown.
-`group` and `dependency_group` are pydeps extensions. Lock marker sets (`extras`,
-`dependency_groups`) are only known once `:PyDepsContext` selects extras or groups.
-
-Universal lockfiles retain every name/version/source identity. Inline versions are
-projected using the environment context (the detected Python environment unless
-`:PyDepsContext` overrides it); ambiguous forks remain unresolved
-until their markers or the selected extras and groups settle on one identity. This is a lockfile view, not a report
-of packages already installed. Audits cover all locked versions regardless of the
-current environment. Conditional dependency edges retain versions, sources, markers,
-extras, and development groups; optional paths require their extra/group selection.
-
-### Optional
-
 - 🌳 **Dependency tree**: inspect with `uv tree`
-- 📡 **PyPI info & diagnostics**: metadata-backed details in editor
-- ⌨️ **Smart completion**: packages / versions / extras / groups (nvim-cmp, blink.cmp)
+- ⌨️ **Smart completion**: packages / versions / extras / markers (nvim-cmp, blink.cmp)
+
+> [!NOTE]
+> pydeps.nvim shows what `uv.lock` selects for your environment, not which packages are currently installed.
 
 ## 📁 Supported Files
 
@@ -99,6 +79,35 @@ extras, and development groups; optional paths require their extra/group selecti
 ```
 
 `pydeps.nvim` does not require `nvim-treesitter`, but it does require a Tree-sitter TOML parser that Neovim 0.12 can discover as `parser/toml.*` on `runtimepath`.
+
+## 💻 Commands
+
+| Command | Description |
+| --- | --- |
+| `:PyDepsToggle` | Toggle inline badges and diagnostics |
+| `:PyDepsInfo` | Inspect the dependency under the cursor, with PyPI metadata |
+| `:PyDepsWhy [package]` | Show why a package is installed |
+| `:PyDepsTree [options]` | Show the dependency tree |
+| `:PyDepsContext [field] [value...]` | Show or change the environment context |
+| `:PyDepsUpdate [package]` | Pick an update for a dependency and lock it |
+| `:PyDepsResolve` | Run `uv lock` and show the lockfile diff (`!` shows the diff only) |
+| `:PyDepsAudit` | Scan every locked version for known vulnerabilities |
+
+See `:help pydeps-commands` for options and details, and run `:checkhealth pydeps` to verify your setup.
+
+### Environment context
+
+Badges, diagnostics, Info, Why, and Tree follow your detected Python environment. Use `:PyDepsContext` to see what they would show elsewhere, such as on CI:
+
+```vim
+:PyDepsContext python 3.11
+:PyDepsContext platform linux
+:PyDepsContext extras postgres
+:PyDepsContext groups dev,test
+:PyDepsContext reset
+```
+
+Run it without arguments to open a menu. See `:help :PyDepsContext` for the accepted values.
 
 ## ⚙️ Configuration
 
@@ -187,55 +196,25 @@ pydeps.nvim is configurable via `require("pydeps").setup({ ... })`.
 
 ## 🎨 Customizing Highlights
 
-pydeps.nvim uses treesitter-based highlight groups for a modern, theme-consistent appearance. You can customize any highlight group using `:highlight` after setup:
+Every highlight group can be overridden after setup:
 
 ```lua
--- Customize info window highlights
-vim.api.nvim_set_hl(0, "PyDepsInfoUrl", { link = "@markup.link.url" })
-vim.api.nvim_set_hl(0, "PyDepsInfoPackage", { link = "Title", bold = true })
-
--- Customize virtual text badges
 vim.api.nvim_set_hl(0, "PyDepsOk", { link = "DiagnosticOk" })
-vim.api.nvim_set_hl(0, "PyDepsUpdate", { link = "DiagnosticWarn" })
-
--- Customize tree badges
-vim.api.nvim_set_hl(0, "PyDepsBadgeDirect", { link = "@keyword" })
-vim.api.nvim_set_hl(0, "PyDepsBadgeExtra", { link = "@constant" })
+vim.api.nvim_set_hl(0, "PyDepsInfoPackage", { link = "Title", bold = true })
 ```
 
-**Available highlight groups:**
-
-- **Info Window**: `PyDepsInfoPackage`, `PyDepsInfoDescription`, `PyDepsInfoLabel`, `PyDepsInfoValue`, `PyDepsInfoUrl`, `PyDepsInfoVersion`, `PyDepsInfoPill`, `PyDepsInfoStatus*`, `PyDepsInfoSuffix*`
-- **Virtual Text**: `PyDepsOk`, `PyDepsUpdate`, `PyDepsMajor`, `PyDepsYanked`, `PyDepsInactive`, `PyDepsLockMismatch`, `PyDepsPinNotFound`, `PyDepsUnknown`, `PyDepsResolved`, `PyDepsMissing`, `PyDepsLabel`, `PyDepsSearching`, `PyDepsLoading`
-- **Tree Badges**: `PyDepsBadgeDirect`, `PyDepsBadgeTransitive`, `PyDepsBadgeGroup`, `PyDepsBadgeExtra`
-
-See `:help pydeps-highlights` for the complete list and default links.
+See `:help pydeps-highlights` for all groups and their default links.
 
 ## ⌨️ Completion
 
-pydeps completes PEP 508-style dependency strings in `pyproject.toml`.
-It works with both **nvim-cmp** and **blink.cmp**.
-Completion only runs inside `[project] dependencies`, `[project.optional-dependencies]`
-and `[dependency-groups]` arrays; other strings and comments are left alone.
+Inside the dependency arrays of `pyproject.toml`, pydeps completes:
 
-**What you can complete:**
-- **Package names**: PyPI search suggestions (min 2 chars)
-- **Versions**: type a constraint (`==`, `>=`, `~=`, etc.) → release versions
-- **Extras**: type `[` inside a package spec → available extras
-- **Markers**: type `;` (or `and` / `or` / `(`) → marker fields (`python_version`, `sys_platform`, `platform_system`, `extra`, `group`, etc.)
-- **Marker values**: type a comparison after a field → common values (`sys_platform`, `platform_system`, `os_name`, `platform_machine`, `implementation_name`, `platform_python_implementation`), the current environment's value, and the project's own extras/groups for `extra`/`group`. Values are quoted for you when no quote has been typed yet.
+- **Package names** from PyPI search
+- **Versions** after a constraint (`==`, `>=`, `~=`, etc.)
+- **Extras** after `[`
+- **Markers** after `;`, including values such as `sys_platform == "linux"`
 
-**Examples:**
-- `requests[security]>=2.31; python_version >= "3.11"`
-- `fastapi ~= 0.110`
-
-> [!NOTE]
-> Package-name suggestions are **best-effort**. PyPI provides no official
-> package-search API, so pydeps scrapes the public `/search/` page. That markup
-> is unofficial and may change or be rate-limited at any time; when it fails,
-> completion degrades to locally known names (lockfile, environment, and names
-> already in the file) and warns once per session. Set
-> `completion.pypi_search = false` to disable the network search entirely.
+Package search is best-effort because PyPI has no official search API; set `completion.pypi_search = false` to disable it. See `:help pydeps-completion` for details.
 
 ### nvim-cmp
 
@@ -263,43 +242,6 @@ require("blink.cmp").setup({
   },
 })
 ```
-
-## 💻 Commands
-
-- `:PyDepsToggle` — toggle inline badges and diagnostics
-- `:PyDepsUpdate [package]` — plan an update for the dependency under cursor (or named package) and apply the candidate you pick
-  - Runs `uv lock --dry-run --upgrade-package` alongside a PyPI lookup, then lists in one menu:
-    - the version uv resolves while keeping the declaration, with the lock changes it plans
-    - the newest release inside the declared range when uv resolves an older one (locked with `--upgrade-package name==version`)
-    - the newest release outside the range for the project's `requires-python`, with the rewritten declaration
-  - Picking a candidate runs `uv lock` and shows the lockfile diff; a declaration change is saved first and restored if uv cannot lock it
-  - Notes explain releases left out, such as a latest version requiring a newer Python or a failed dry run
-  - `pyproject.toml` must be saved first, and the update is cancelled if the buffer changes before a candidate is picked
-  - The package name prompt applies to the buffer that asked, not the current one
-- `:PyDepsResolve` — resolve dependencies via `uv` and show lockfile diff
-  - `:PyDepsResolve!` shows diff only (no lock)
-- `:PyDepsWhy [package]` — show transitive provenance for dependency
-  - Only declared dependencies active in the current context are followed as roots
-- `:PyDepsContext [field] [value...]` — show or change the environment context shared by badges, diagnostics, Info, Why, and Tree
-  - Without arguments, opens a menu listing each field and whether it is detected or overridden
-  - `python 3.11` evaluates markers for that Python; like uv, a version without a patch is read as its first patch release (`3.11.0`)
-  - `platform linux` evaluates markers for a uv `--python-platform` target (`linux`, `macos`, `windows`, or a triple such as `aarch64-unknown-linux-gnu`)
-  - `extras postgres` / `groups dev,test` select extras and dependency groups; `all` stops filtering and `none` selects nothing. Groups include their `include-group` members, and extras include the ones the project requests from itself (`full = ["app[postgres]"]`), also when an active group makes the request, even with `extras none`. An extra or group that is itself named `all` or `none` is selected by that word; use `reset extras` / `reset groups` to stop filtering
-  - `reset [field]` drops every override or one field
-  - Dependencies outside the selection, or whose marker is false, are shown as inactive; Info explains why, e.g. `sys_platform == "win32" is false (sys_platform is "darwin")`
-  - The context is a view of the lock's selection, not a check that wheels exist for the target platform
-  - Versions that fork on `tool.uv.conflicts` (e.g. a `cpu` and a `gpu` extra pinning different `torch` builds) resolve once the context selects one side; until then, and for conflicts of other workspace members, they stay unresolved
-- `:PyDepsInfo` — inspect dependency under cursor
-- `:PyDepsAudit` — audit every distinct locked name/version against OSV, including all universal resolution forks
-  - Failed and unscanned packages are listed separately, never counted as clean scans
-  - A failed request retains its error during the 60-second retry backoff
-  - CVSS vectors are preserved in the report; without a numeric score or a recognized database severity, their severity is UNKNOWN. GitHub's MODERATE level ranks with MEDIUM
-- `:PyDepsTree` — show dependency tree (uses `--frozen` by default)
-  - `:PyDepsTree --resolve` skips frozen mode and attempts dependency resolution; this may update `uv.lock`, which is reported and refreshes open buffers
-  - If the installed `uv` does not support `--frozen`, a warning is shown and the tree runs without it
-  - The context is passed to `uv tree`: Python and platform overrides as `--python-version` / `--python-platform` (skipped with `--universal`), and groups as `--all-groups` while unfiltered or `--no-default-groups --group ...` once selected. Explicit group options replace the context's groups, and `uv tree` has no extras filter
-
-Run `:checkhealth pydeps` to verify your setup.
 
 ## 📚 Documentation
 
