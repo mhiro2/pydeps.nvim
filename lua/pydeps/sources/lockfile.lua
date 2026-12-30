@@ -18,6 +18,7 @@ local M = {}
 ---@field by_name table<string, string[]>
 ---@field graph table<string, string[]>
 ---@field members table<string, boolean> Workspace members; empty for a project on its own
+---@field requires_python? string Python range the lock covers; for a workspace, shared by all members
 ---@field conflicts PyDepsLockConflict[][] Sets of extras and groups that cannot be active together
 
 ---@class PyDepsLockConflict
@@ -62,9 +63,13 @@ local function marker_active(expressions, env)
   return false
 end
 
--- The project at the lock's root; its extras and groups are what a context selects.
-local function is_project_package(pkg)
-  return pkg.source and (pkg.source.editable == "." or pkg.source.virtual == ".")
+-- The project the environment belongs to: the workspace member it names, or the
+-- one at the lock's root. Its extras and groups are what a context selects.
+local function is_project_package(pkg, env)
+  local path = env.member or "."
+  local source = pkg.source or {}
+  -- `directory` is a member that another one depends on with `editable = false`.
+  return source.editable == path or source.virtual == path or (env.member ~= nil and source.directory == path)
 end
 
 -- An unset selection leaves every extra or group of the project enabled.
@@ -205,7 +210,7 @@ end
 local function compute_projection(data, env)
   local project_id
   for id, pkg in pairs(data.packages or {}) do
-    if is_project_package(pkg) then
+    if is_project_package(pkg, env) then
       project_id = id
     end
   end
@@ -240,7 +245,7 @@ local function compute_projection(data, env)
   -- project package in the lock, every package counts as reached.
   local reached, has_project = {}, false
   for name, id in pairs(selected) do
-    if is_project_package(data.packages[id]) then
+    if is_project_package(data.packages[id], env) then
       reached[name], has_project = true, true
     end
   end
@@ -268,7 +273,7 @@ local function compute_projection(data, env)
         seen[child] = true
       end
       local pkg = data.packages[id]
-      local is_project = is_project_package(pkg)
+      local is_project = is_project_package(pkg, env)
       local propagates = not has_project or reached[name]
       for _, edge in ipairs(pkg.dependencies or {}) do
         local child = selected[edge.name] and data.packages[selected[edge.name]]
@@ -357,6 +362,7 @@ end
 
 local function parse_lines(lines)
   local packages, conflicts, members, current, section = {}, {}, {}, nil, nil
+  local requires_python
   local pending_key, pending_parts, pending_scan
   local function finish()
     if current and current.name then
@@ -367,6 +373,8 @@ local function parse_lines(lines)
   local function assign(key, parsed)
     if not section and key == "conflicts" then
       conflicts = parsed
+    elseif not section and key == "requires-python" then
+      requires_python = parsed
     elseif section == "manifest" and key == "members" then
       for _, name in ipairs(parsed) do
         members[util.normalize_package_name(name)] = true
@@ -441,6 +449,7 @@ local function parse_lines(lines)
           or key == "resolution-markers"
           or key == "dependencies"
           or key == "conflicts"
+          or key == "requires-python"
           or (section and section ~= "package")
         )
       then
@@ -458,7 +467,13 @@ local function parse_lines(lines)
     end
   end
   finish()
-  local data = { packages = packages, by_name = {}, conflicts = conflicts, members = members }
+  local data = {
+    packages = packages,
+    by_name = {},
+    conflicts = conflicts,
+    members = members,
+    requires_python = requires_python,
+  }
   for id, pkg in pairs(packages) do
     data.by_name[pkg.name] = data.by_name[pkg.name] or {}
     table.insert(data.by_name[pkg.name], id)
@@ -486,6 +501,7 @@ end
 
 ---@class PyDepsLockSnapshot
 ---@field packages table<string, PyDepsLockSnapshotPackage>
+---@field groups table<string, string> Group of the packages a workspace consists of or declares
 ---@field digest? string Hash of the lock text; nil when there is no lock
 
 ---@class PyDepsLockSnapshotPackage
@@ -516,15 +532,37 @@ local function sorted_keys(set)
   return keys
 end
 
+-- Label the workspace's own packages and what its members declare, so a change
+-- another member asked for is not mistaken for a transitive one.
+---@param data PyDepsLockfileData
+---@return table<string, string>
+local function workspace_groups(data)
+  local declared_by, groups = {}, {}
+  for _, pkg in pairs(data.packages) do
+    if data.members[pkg.name] then
+      groups[pkg.name] = "workspace"
+      for _, edge in ipairs(pkg.dependencies) do
+        declared_by[edge.name] = declared_by[edge.name] or {}
+        declared_by[edge.name][pkg.name] = true
+      end
+    end
+  end
+  for name, members in pairs(declared_by) do
+    groups[name] = groups[name] or "member:" .. table.concat(sorted_keys(members), ", ")
+  end
+  return groups
+end
+
 ---Collect the versions and sources locked per name for environment-independent lock diffs.
 ---@param text? string The lock as written; nil when there is none
 ---@return PyDepsLockSnapshot
 function M.snapshot(text)
   if not text then
-    return { packages = {} }
+    return { packages = {}, groups = {} }
   end
+  local data = parse_lines(vim.split(text, "\n", { plain = true }))
   local seen = {}
-  for _, pkg in pairs(parse_lines(vim.split(text, "\n", { plain = true })).packages) do
+  for _, pkg in pairs(data.packages) do
     local entry = seen[pkg.name] or { versions = {}, sources = {}, version_sources = {} }
     seen[pkg.name] = entry
     local version, source = pkg.version or "(dynamic)", describe_source(pkg.source)
@@ -543,7 +581,11 @@ function M.snapshot(text)
       end, entry.version_sources),
     }
   end
-  return { packages = packages, digest = vim.fn.sha256((text:gsub("\r\n", "\n"))) }
+  return {
+    packages = packages,
+    groups = workspace_groups(data),
+    digest = vim.fn.sha256((text:gsub("\r\n", "\n"))),
+  }
 end
 
 ---@param path? string

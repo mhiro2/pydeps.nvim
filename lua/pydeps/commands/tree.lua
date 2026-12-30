@@ -1,5 +1,6 @@
 local buffer_context = require("pydeps.core.buffer_context")
 local cache = require("pydeps.core.cache")
+local project = require("pydeps.core.project")
 
 local M = {}
 
@@ -140,6 +141,15 @@ local function resolve_target(bufnr, tree_args, args_str, opts)
   return target
 end
 
+---Package name of a workspace member. `uv tree` covers the whole workspace
+---unless it is told to start from one package.
+---@param root string
+---@return string?
+local function member_name(root)
+  local metadata = project.member_path(root) and cache.get_toml(vim.fs.joinpath(root, "pyproject.toml")).project
+  return type(metadata) == "table" and metadata.name or nil
+end
+
 ---@param path string
 ---@return string?
 local function lock_signature(path)
@@ -155,7 +165,7 @@ end
 ---@param root string
 ---@return fun(code: integer)
 local function watch_lockfile(root)
-  local path = vim.fs.joinpath(root, "uv.lock")
+  local path = vim.fs.joinpath(project.lock_root(root), "uv.lock")
   local before = lock_signature(path)
   return function()
     if lock_signature(path) == before then
@@ -251,6 +261,7 @@ function M.run(args_str, bang, opts)
   if not target and tree_args.reverse then
     return
   end
+  target = target or member_name(root)
 
   show_tree(root, build_tree_args(tree_args, target, require("pydeps.core.context").overrides(root)), opts)
 end

@@ -15,6 +15,7 @@
 ---@field extra? string
 ---@field group? string
 ---@field dependency_group? string
+---@field member? string Path of the workspace member below the lock, set by the context
 
 ---@class PyDepsEnvCacheEntry
 ---@field value PyDepsEnv

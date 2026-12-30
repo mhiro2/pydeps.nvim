@@ -33,6 +33,10 @@ local T = helpers.new_set({
         find_root = function()
           return "/tmp"
         end,
+        lock_root = function(root)
+          return root
+        end,
+        member_path = function() end,
         clear_cache = function() end,
         clear_all_caches = function() end,
       })

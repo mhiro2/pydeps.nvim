@@ -292,7 +292,7 @@ function M.refresh(bufnr, opts)
   local resolved = projection.resolved
 
   -- Notify about missing lockfile (once per root)
-  handle_missing_lockfile(root, missing_lockfile)
+  handle_missing_lockfile(project.lock_root(root), missing_lockfile)
 
   local skip_fetch = opts and opts.skip_fetch or false
 

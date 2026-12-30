@@ -145,7 +145,7 @@ function M.build_lines(before, after, deps_list)
   local groups = {}
   for _, kind in ipairs({ "updated", "added", "removed" }) do
     for _, item in ipairs(changes[kind]) do
-      local group = direct_map[item.name] or "transitive"
+      local group = direct_map[item.name] or after.groups[item.name] or before.groups[item.name] or "transitive"
       groups[group] = groups[group] or { updated = {}, added = {}, removed = {} }
       table.insert(groups[group][kind], item)
     end

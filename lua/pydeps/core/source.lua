@@ -21,6 +21,7 @@ local config = require("pydeps.config")
 local context = require("pydeps.core.context")
 local lockfile = require("pydeps.sources.lockfile")
 local markers = require("pydeps.core.markers")
+local project = require("pydeps.core.project")
 local ui_shared = require("pydeps.ui.shared")
 local util = require("pydeps.util")
 
@@ -241,17 +242,21 @@ function M.resolver(bufnr, root, opts)
   local project_name = type(document.project) == "table" and document.project.name
   project_name = type(project_name) == "string" and util.normalize_package_name(project_name) or nil
 
+  -- A workspace member inherits the root's settings and overrides its sources by name.
+  local lock_root = root and project.lock_root(root)
+  local shared = lock_root ~= root and cache.get_toml(vim.fs.joinpath(lock_root, "pyproject.toml")) or {}
   local sources = {}
-  local declared_sources = tool_uv(document).sources
-  for name, entry in pairs(type(declared_sources) == "table" and declared_sources or {}) do
-    if type(entry) == "table" then
-      sources[util.normalize_package_name(name)] = vim.islist(entry) and entry or { entry }
+  for _, settings in ipairs({ tool_uv(shared), tool_uv(document) }) do
+    for name, entry in pairs(type(settings.sources) == "table" and settings.sources or {}) do
+      if type(entry) == "table" then
+        sources[util.normalize_package_name(name)] = vim.islist(entry) and entry or { entry }
+      end
     end
   end
 
   ---@type table<string, PyDepsOrigin>
   local direct_references = {}
-  for _, spec in ipairs(requirements(document)) do
+  for _, spec in ipairs(vim.list_extend(requirements(shared), requirements(document))) do
     local name = util.parse_requirement_name(spec)
     if name then
       direct_references[name] = direct_reference(spec) or direct_references[name]
@@ -266,7 +271,8 @@ function M.resolver(bufnr, root, opts)
       -- project's own come before those of the user and the environment.
       indexes = {}
       collect_indexes(tool_uv(document), indexes)
-      for _, path in ipairs(uv_config_paths(root)) do
+      collect_indexes(tool_uv(shared), indexes)
+      for _, path in ipairs(uv_config_paths(lock_root)) do
         collect_indexes(cache.get_toml(path), indexes)
       end
       collect_env_indexes(indexes)

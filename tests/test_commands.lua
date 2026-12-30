@@ -217,6 +217,9 @@ T["info preserves lockfile loading state"] = function()
         },
       }
     end,
+    get_toml = function()
+      return {}
+    end,
     get_lockfile = function()
       return { resolved = {} }, false, true
     end,

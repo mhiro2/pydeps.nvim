@@ -288,7 +288,12 @@ local function update_dependency(bufnr, dep)
   end
   local locked = locked_versions(lock, name)
   local changedtick = vim.api.nvim_buf_get_changedtick(bufnr)
-  local python = update_plan.python_floor(project_requires_python(bufnr))
+  local requires_python = { project_requires_python(bufnr) }
+  if next(lock.members or {}) then
+    -- uv resolves a workspace for the Python versions all members support.
+    table.insert(requires_python, lock.requires_python)
+  end
+  local python = update_plan.python_floor(table.concat(requires_python, ","))
   local meta, dry_run
   local pending = 2
 

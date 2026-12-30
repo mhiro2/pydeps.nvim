@@ -112,9 +112,10 @@ function M.check()
   end
 
   -- Check for uv.lock
-  local lock_path = vim.fs.joinpath(cwd, "uv.lock")
+  local lock_root = require("pydeps.core.project").lock_root(cwd)
+  local lock_path = vim.fs.joinpath(lock_root, "uv.lock")
   if vim.fn.filereadable(lock_path) == 1 then
-    vim.health.ok("uv.lock: found in " .. cwd)
+    vim.health.ok("uv.lock: found in " .. lock_root)
   else
     vim.health.info("uv.lock: not found in current directory", {
       "Run :PyDepsResolve to generate uv.lock",

@@ -17,7 +17,7 @@ local function snapshot(packages)
     end
     result[name] = { versions = { version }, sources = { source }, version_sources = { [version] = source } }
   end
-  return { packages = result, digest = vim.json.encode(result) }
+  return { packages = result, groups = {}, digest = vim.json.encode(result) }
 end
 
 ---@param before table
@@ -59,6 +59,7 @@ T["build_lines notices forks that trade sources"] = function()
     other = other or "2"
     return {
       digest = first,
+      groups = {},
       packages = {
         sdk = {
           versions = { "1", other },
