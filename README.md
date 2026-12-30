@@ -284,10 +284,11 @@ require("blink.cmp").setup({
   - Without arguments, opens a menu listing each field and whether it is detected or overridden
   - `python 3.11` evaluates markers for that Python; like uv, a version without a patch is read as its first patch release (`3.11.0`)
   - `platform linux` evaluates markers for a uv `--python-platform` target (`linux`, `macos`, `windows`, or a triple such as `aarch64-unknown-linux-gnu`)
-  - `extras postgres` / `groups dev,test` select extras and dependency groups; `all` stops filtering and `none` selects nothing. Groups include their `include-group` members
+  - `extras postgres` / `groups dev,test` select extras and dependency groups; `all` stops filtering and `none` selects nothing. Groups include their `include-group` members, and extras include the ones the project requests from itself (`full = ["app[postgres]"]`), also when an active group makes the request, even with `extras none`. An extra or group that is itself named `all` or `none` is selected by that word; use `reset extras` / `reset groups` to stop filtering
   - `reset [field]` drops every override or one field
   - Dependencies outside the selection, or whose marker is false, are shown as inactive; Info explains why, e.g. `sys_platform == "win32" is false (sys_platform is "darwin")`
   - The context is a view of the lock's selection, not a check that wheels exist for the target platform
+  - Versions that fork on `tool.uv.conflicts` stay unresolved even when the context selects one side of the conflict
 - `:PyDepsInfo` — inspect dependency under cursor
 - `:PyDepsAudit` — audit every distinct locked name/version against OSV, including all universal resolution forks
   - Failed and unscanned packages are listed separately, never counted as clean scans

@@ -180,18 +180,26 @@ pydeps.setup({opts})                                           *pydeps.setup()*
                            platform_release and platform_version become
                            unknown.
       extras {names}       Extras from [project.optional-dependencies].
+                           Extras the project requests from itself, such
+                           as `full = ["app[postgres]"]`, are selected with
+                           the extra or group that requests them, even with
+                           `extras none` when an active group does.
       groups {names}       Groups from [dependency-groups]. A group's
                            `include-group` members are selected with it.
       reset [field]        Drop every override, or only [field].
 
     Names may be separated by spaces or commas. `all` stops filtering and
-    `none` selects nothing. Unknown names are rejected.
+    `none` selects nothing. Unknown names are rejected. An extra or group
+    that is itself named `all` or `none` is selected by that word; use
+    `reset extras` or `reset groups` to stop filtering.
 
     Dependencies outside the selected extras or groups, or whose marker is
     false, are shown as inactive. |:PyDepsInfo| explains why, for example:
       sys_platform == "win32" is false (sys_platform is "darwin")
     The context describes the lock's selection; it does not check that
-    wheels exist for the target platform.
+    wheels exist for the target platform. Versions that fork on
+    `tool.uv.conflicts` stay unresolved even when the context selects one
+    side of the conflict.
     Changing the context refreshes open buffers and fires the User
     autocommand `PyDepsContextChanged` with `{ root = ... }` as data.
 

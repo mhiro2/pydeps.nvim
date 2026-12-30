@@ -4,7 +4,9 @@
 ---@field extras? string[] Selected extras (normalized); nil leaves extras unfiltered
 ---@field groups? string[] Selected dependency groups (normalized); nil leaves groups unfiltered
 
+local markers = require("pydeps.core.markers")
 local project = require("pydeps.core.project")
+local ui_shared = require("pydeps.ui.shared")
 local util = require("pydeps.util")
 
 local M = {}
@@ -103,6 +105,42 @@ local function expand_groups(groups, includes)
   return result
 end
 
+---Selected extras plus every extra the project requests from itself, such as
+---`full = ["app[postgres]"]`, through a selected extra or group.
+---@param extras string[]
+---@param requests { group: string, spec: string }[]
+---@param current_env PyDepsEnv Environment with the group selection already applied
+---@return string[]
+local function expand_extras(extras, requests, current_env)
+  local result = vim.deepcopy(extras)
+  local function requested(request)
+    local extra = request.group:match("^optional:(.+)$")
+    if extra then
+      return contains(result, extra)
+    end
+    local group = request.group:match("^group:(.+)$")
+    return not group or not current_env.dependency_groups or contains(current_env.dependency_groups, group)
+  end
+
+  local changed = true
+  while changed do
+    changed = false
+    for _, request in ipairs(requests) do
+      local marker = ui_shared.extract_marker(request.spec)
+      if requested(request) and markers.evaluate(marker, ui_shared.with_extra_env(current_env, request)) ~= false then
+        for _, name in ipairs(util.parse_requirement_extras(request.spec)) do
+          if not contains(result, name) then
+            result[#result + 1] = util.normalize_package_name(name)
+            changed = true
+          end
+        end
+      end
+    end
+  end
+  table.sort(result)
+  return result
+end
+
 ---@param root? string
 ---@return PyDepsContextOverrides
 function M.overrides(root)
@@ -135,11 +173,14 @@ function M.env(root)
     result.platform_release = nil
     result.platform_version = nil
   end
-  if selected.extras then
-    result.extras = vim.deepcopy(selected.extras)
-  end
-  if selected.groups then
-    result.dependency_groups = expand_groups(selected.groups, M.sections(root).includes)
+  if selected.extras or selected.groups then
+    local sections = M.sections(root)
+    if selected.groups then
+      result.dependency_groups = expand_groups(selected.groups, sections.includes)
+    end
+    if selected.extras then
+      result.extras = expand_extras(selected.extras, sections.self_requests, result)
+    end
   end
   return result
 end
@@ -302,9 +343,12 @@ function M.describe(root)
     end
     return detected_value and ("override; detected " .. detected_value) or "override"
   end
-  local groups = format_selection(selected.groups)
-  if selected.groups and current.dependency_groups and #current.dependency_groups > #selected.groups then
-    groups = groups .. " (with includes: " .. table.concat(current.dependency_groups, ", ") .. ")"
+  local function selection(chosen, expanded)
+    local text = format_selection(chosen)
+    if chosen and expanded and #expanded > #chosen then
+      text = text .. " (with includes: " .. table.concat(expanded, ", ") .. ")"
+    end
+    return text
   end
   return {
     {
@@ -317,8 +361,8 @@ function M.describe(root)
       value = selected.platform or current.sys_platform or "?",
       source = source("platform", detected.sys_platform),
     },
-    { field = "extras", value = format_selection(selected.extras), source = source("extras") },
-    { field = "groups", value = groups, source = source("groups") },
+    { field = "extras", value = selection(selected.extras, current.extras), source = source("extras") },
+    { field = "groups", value = selection(selected.groups, current.dependency_groups), source = source("groups") },
   }
 end
 

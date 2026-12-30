@@ -57,7 +57,7 @@ end
 function M.parse_sections(path, bufnr)
   return with_toml_buffer(path, bufnr, function(buf)
     return ts_toml.parse_sections(buf)
-  end, { extras = {}, groups = {}, includes = {} })
+  end, { extras = {}, groups = {}, includes = {}, self_requests = {} })
 end
 
 return M

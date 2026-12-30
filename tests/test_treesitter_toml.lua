@@ -144,6 +144,10 @@ T["parse_sections lists extras, groups and included groups"] = function()
     "[project.optional-dependencies]",
     'postgres = ["psycopg"]',
     "empty = []",
+    "full = [\"My.App[postgres]; python_version >= '3.9'\"]",
+    "",
+    '["project"]',
+    'name = "my_app"',
     "",
     "[dependency-groups]",
     'test = ["pytest"]',
@@ -152,9 +156,10 @@ T["parse_sections lists extras, groups and included groups"] = function()
   })
 
   MiniTest.expect.equality(ts_toml.parse_sections(bufnr), {
-    extras = { "postgres", "empty" },
+    extras = { "postgres", "empty", "full" },
     groups = { "test", "ci", "lint" },
     includes = { test = {}, ci = { "test", "lint" }, lint = {} },
+    self_requests = { { group = "optional:full", spec = "My.App[postgres]; python_version >= '3.9'" } },
   })
 
   -- A quoted table key is one literal key, not the optional-dependencies table.
@@ -162,7 +167,10 @@ T["parse_sections lists extras, groups and included groups"] = function()
     '["project.optional-dependencies"]',
     'test = ["requests"]',
   })
-  MiniTest.expect.equality(ts_toml.parse_sections(literal), { extras = {}, groups = {}, includes = {} })
+  MiniTest.expect.equality(
+    ts_toml.parse_sections(literal),
+    { extras = {}, groups = {}, includes = {}, self_requests = {} }
+  )
 end
 
 return T

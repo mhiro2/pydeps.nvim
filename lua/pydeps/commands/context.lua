@@ -17,21 +17,30 @@ local function apply(root, field, value)
   vim.notify("pydeps: context " .. context.summary(root), vim.log.levels.INFO)
 end
 
+---Selection keywords usable next to the declared names. A declared extra or
+---group called `all` or `none` takes the word over.
+---@param declared string[]
+---@return string[]
+local function selection_keywords(declared)
+  local names = vim.tbl_map(util.normalize_package_name, declared)
+  return vim.tbl_filter(function(keyword)
+    return not vim.tbl_contains(names, keyword)
+  end, { "all", "none" })
+end
+
 ---`all` leaves the selection unfiltered and `none` selects nothing.
 ---@param args string[]
+---@param declared string[]
 ---@return string[]?
-local function parse_names(args)
+local function parse_names(args, declared)
   local names = {}
   for _, arg in ipairs(args) do
     for name in arg:gmatch("[^,%s]+") do
       names[#names + 1] = name
     end
   end
-  if #names == 1 and names[1] == "all" then
-    return nil
-  end
-  if #names == 1 and names[1] == "none" then
-    return {}
+  if #names == 1 and vim.tbl_contains(selection_keywords(declared), names[1]) then
+    return names[1] == "none" and {} or nil
   end
   return names
 end
@@ -79,12 +88,18 @@ local function prompt_field(root, field)
     return
   end
   local selected = overrides[field]
+  local keywords = selection_keywords(declared)
+  local default = selected and (#selected == 0 and "none" or table.concat(selected, ",")) or "all"
+  if (not selected or #selected == 0) and not vim.tbl_contains(keywords, default) then
+    default = ""
+  end
+  local hint = #keywords > 0 and (" (" .. table.concat(keywords, ", ") .. ")") or ""
   vim.ui.input({
-    prompt = string.format("pydeps: %s [%s] (all, none) ", field, table.concat(declared, ", ")),
-    default = selected and (#selected == 0 and "none" or table.concat(selected, ",")) or "all",
+    prompt = string.format("pydeps: %s [%s]%s ", field, table.concat(declared, ", "), hint),
+    default = default,
   }, function(input)
     if input and util.trim(input) ~= "" then
-      apply(root, field, parse_names({ input }))
+      apply(root, field, parse_names({ input }, declared))
     end
   end)
 end
@@ -161,7 +176,7 @@ function M.run(args)
   if #values == 0 then
     prompt_field(root, field)
   elseif field == "extras" or field == "groups" then
-    apply(root, field, parse_names(values))
+    apply(root, field, parse_names(values, declared_names(root, field)))
   else
     apply(root, field, values[1])
   end
@@ -183,7 +198,8 @@ function M.complete(arglead, cmdline)
     candidates = context.platforms()
   elseif words[2] == "extras" or words[2] == "groups" then
     local root = buffer_context.find_root(buffer_context.current_buf())
-    candidates = vim.list_extend({ "all", "none" }, root and declared_names(root, words[2]) or {})
+    local declared = root and declared_names(root, words[2]) or {}
+    candidates = vim.list_extend(selection_keywords(declared), declared)
   end
   return vim.tbl_filter(function(candidate)
     return vim.startswith(candidate, arglead)

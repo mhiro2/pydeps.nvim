@@ -297,19 +297,50 @@ end
 ---@field extras string[] Optional dependency names in declaration order
 ---@field groups string[] Dependency group names in declaration order
 ---@field includes table<string, string[]> Groups each dependency group includes via `include-group`
+---@field self_requests { group: string, spec: string }[] Requirements on the project itself, e.g. `app[postgres]`
+
+---Name declared in the `[project]` table, normalized.
+---@param bufnr integer
+---@param root table
+---@return string|nil
+local function project_name(bufnr, root)
+  for node in root:iter_children() do
+    local table_key = node:type() == "table" and find_key_node(node)
+    if table_key and key_text(bufnr, table_key) == "project" then
+      for pair in node:iter_children() do
+        local key_node = pair:type() == "pair" and find_key_node(pair)
+        if key_node and key_text(bufnr, key_node) == "name" then
+          for child in pair:iter_children() do
+            if child:type() == "string" then
+              local name = lock_value.parse(vim.treesitter.get_node_text(child, bufnr))
+              return type(name) == "string" and util.normalize_package_name(name) or nil
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
 
 ---Collect the extras and dependency groups a project declares, including empty ones.
 ---@param bufnr integer
 ---@return PyDepsSelectableSections
 function M.parse_sections(bufnr)
-  local result = { extras = {}, groups = {}, includes = {} }
+  local result = { extras = {}, groups = {}, includes = {}, self_requests = {} }
   local parser = get_parser(bufnr)
   local tree = parser and parser:parse()[1]
   if not tree then
     return result
   end
 
+  local own_name = project_name(bufnr, tree:root())
   each_dependency_array(bufnr, tree:root(), function(section, array_node)
+    for _, dep in ipairs(parse_array_dependencies(bufnr, array_node, section, {})) do
+      if dep.name == own_name then
+        table.insert(result.self_requests, { group = section, spec = dep.spec })
+      end
+    end
     local extra = section:match("^optional:(.+)$")
     local group = section:match("^group:(.+)$")
     if extra then

@@ -30,11 +30,12 @@ local PYPROJECT = {
   'lint = ["ruff>=0.5"]',
 }
 
+---@param lines? string[]
 ---@return string root
-local function create_project()
+local function create_project(lines)
   local root = vim.fn.resolve(vim.fn.tempname())
   vim.fn.mkdir(root, "p")
-  vim.fn.writefile(PYPROJECT, root .. "/pyproject.toml")
+  vim.fn.writefile(lines or PYPROJECT, root .. "/pyproject.toml")
   helpers.defer(function()
     vim.fn.delete(root, "rf")
   end)
@@ -135,6 +136,40 @@ T["excluded_reason reports declared sections outside the selection"] = function(
   MiniTest.expect.equality(context.excluded_reason(ruff, current), 'group "lint" is not selected')
 end
 
+T["extras expand the ones the project requests from itself"] = function()
+  local context = fresh_context()
+  local root = create_project({
+    "[project]",
+    'name = "My_App"',
+    "[project.optional-dependencies]",
+    'postgres = ["psycopg>=3"]',
+    'db = ["my-app[postgres]"]',
+    'full = ["my-app[db]", "my-app[win]; sys_platform == \'win32\'"]',
+    'win = ["pywin32"]',
+    "[dependency-groups]",
+    'test = ["my-app[postgres]"]',
+  })
+  local postgres = { name = "psycopg", spec = "psycopg>=3", group = "optional:postgres" }
+
+  context.set(root, "groups", {})
+  context.set(root, "extras", { "full" })
+  MiniTest.expect.equality(context.env(root).extras, { "db", "full", "postgres" })
+  MiniTest.expect.equality(context.excluded_reason(postgres, context.env(root)), nil)
+  MiniTest.expect.equality(context.overrides(root).extras, { "full" })
+  MiniTest.expect.equality(context.describe(root)[3].value, "full (with includes: db, full, postgres)")
+
+  context.set(root, "platform", "windows")
+  MiniTest.expect.equality(context.env(root).extras, { "db", "full", "postgres", "win" })
+
+  context.set(root, "extras", {})
+  MiniTest.expect.equality(context.env(root).extras, {})
+  context.set(root, "groups", { "test" })
+  MiniTest.expect.equality(context.env(root).extras, { "postgres" })
+  -- Unfiltered groups are all active, so their requests apply too.
+  context.reset(root, "groups")
+  MiniTest.expect.equality(context.env(root).extras, { "postgres" })
+end
+
 T["reset drops one field or the whole context"] = function()
   local context = fresh_context()
   local root = create_project()
@@ -227,6 +262,41 @@ T[":PyDepsContext sets fields and completes declared names"] = function()
   MiniTest.expect.equality(complete("", "PyDepsContext groups "), { "all", "none", "test", "ci", "lint" })
   MiniTest.expect.equality(complete("pos", "PyDepsContext extras pos"), { "postgres" })
   MiniTest.expect.equality(complete("win", "PyDepsContext platform win"), { "windows" })
+end
+
+T[":PyDepsContext selects an extra named like a selection keyword"] = function()
+  local context = fresh_context()
+  local root = create_project({
+    "[project]",
+    'name = "app"',
+    "[project.optional-dependencies]",
+    'postgres = ["psycopg>=3"]',
+    'mysql = ["pymysql"]',
+    'all = ["app[postgres]"]',
+  })
+  vim.cmd("edit " .. root .. "/pyproject.toml")
+  helpers.stub(vim, "notify", function() end)
+  local prompted
+  helpers.stub(vim.ui, "input", function(opts)
+    prompted = opts
+  end)
+
+  -- Accepting the default must not turn an unfiltered selection into the extra.
+  vim.cmd("PyDepsContext extras")
+  MiniTest.expect.equality(prompted.default, "")
+  MiniTest.expect.equality(prompted.prompt, "pydeps: extras [postgres, mysql, all] (none) ")
+
+  vim.cmd("PyDepsContext extras all")
+  MiniTest.expect.equality(context.overrides(root).extras, { "all" })
+  MiniTest.expect.equality(context.env(root).extras, { "all", "postgres" })
+
+  vim.cmd("PyDepsContext extras none")
+  MiniTest.expect.equality(context.overrides(root).extras, {})
+  vim.cmd("PyDepsContext reset extras")
+  MiniTest.expect.equality(context.overrides(root), {})
+
+  local complete = require("pydeps.commands").complete_context
+  MiniTest.expect.equality(complete("", "PyDepsContext extras "), { "none", "postgres", "mysql", "all" })
 end
 
 return T
