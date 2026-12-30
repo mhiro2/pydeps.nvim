@@ -59,6 +59,17 @@ Supported Files:
   • pyproject.toml
   • uv.lock
 
+                                                          *pydeps-workspaces*
+In a uv workspace, the pyproject.toml of a member uses the uv.lock at the
+workspace root, found by the rules of `tool.uv.workspace` that uv applies.
+The member is the project every view starts from: its declarations are the
+roots of |:PyDepsWhy|, |:PyDepsTree| shows its tree, and |:PyDepsContext|
+selects its extras and groups. |:PyDepsUpdate| edits the member and locks the
+whole workspace. |:PyDepsAudit| and the lockfile diffs cover the shared lock;
+a diff labels packages that another member declares with that member's name.
+The workspace root's [tool.uv.sources] apply to members that do not override
+them.
+
 ==============================================================================
 2. REQUIREMENTS                                           *pydeps-requirements*
 
@@ -269,7 +280,9 @@ pydeps.setup({opts})                                           *pydeps.setup()*
     If uv.lock is missing, shows a warning and exits.
 
 :PyDepsTree [options]                                            *:PyDepsTree*
-    Show dependency tree by running `uv tree`.
+    Show dependency tree by running `uv tree`. In a workspace member, the
+    tree starts from that member unless `--package` names another package;
+    from the workspace root it covers every member.
 
     By default, runs with `--frozen` flag, which uses the existing lockfile
     without attempting dependency resolution. This allows viewing the tree

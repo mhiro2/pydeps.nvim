@@ -52,6 +52,7 @@ pydeps.nvim brings the **crates.nvim workflow to Python** with a focus on what w
 - 🧰 **Mismatch detection**: pin vs resolved version + yanked checks on PyPI
 - 🏢 **Source-aware lookups**: private index, Git, path, and workspace packages are labeled and never sent to PyPI or OSV
 - 🔐 **Security audit**: lockfile-wide vulnerability scan via OSV
+- 🗂️ **uv workspaces**: members use the shared `uv.lock`, with Why and Tree starting from the member you edit
 - 🌳 **Dependency tree**: inspect with `uv tree`
 - ⌨️ **Smart completion**: packages / versions / extras / markers (nvim-cmp, blink.cmp)
 

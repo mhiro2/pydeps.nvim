@@ -147,18 +147,28 @@ function M.overrides(root)
   return vim.deepcopy(root and overrides[root] or {})
 end
 
+-- Interpreter of a project; workspace members share the root's virtual environment.
+---@param root? string
+---@return PyDepsEnv
+local function detected_env(root)
+  return require("pydeps.core.env").get(root and project.lock_root(root))
+end
+
 ---Environment that every view evaluates markers and lock projections against:
 ---the detected interpreter with the user's overrides applied.
 ---@param root? string
 ---@return PyDepsEnv
 function M.env(root)
-  local base = require("pydeps.core.env").get(root)
+  local base = detected_env(root)
+  local member = root and project.member_path(root)
   local selected = root and overrides[root]
-  if not selected then
+  if not selected and not member then
     return base
   end
 
   local result = vim.tbl_extend("force", {}, base)
+  result.member = member
+  selected = selected or {}
   if selected.python then
     -- uv maps a version without a patch component to its first patch release.
     local full = selected.python:match("^%d+%.%d+$") and (selected.python .. ".0") or selected.python
@@ -335,7 +345,7 @@ end
 ---@return { field: string, value: string, source: string }[]
 function M.describe(root)
   local selected = overrides[root] or {}
-  local detected = require("pydeps.core.env").get(root)
+  local detected = detected_env(root)
   local current = M.env(root)
   local function source(field, detected_value)
     if selected[field] == nil then

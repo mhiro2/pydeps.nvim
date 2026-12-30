@@ -2,6 +2,7 @@ local buffer_context = require("pydeps.core.buffer_context")
 local cache = require("pydeps.core.cache")
 local lock_diff = require("pydeps.ui.lock_diff")
 local lockfile = require("pydeps.sources.lockfile")
+local project = require("pydeps.core.project")
 local pyproject = require("pydeps.sources.pyproject")
 local util = require("pydeps.util")
 
@@ -59,14 +60,18 @@ function M.run(ref)
     return
   end
 
-  git(root, { "rev-parse", "--verify", "--quiet", "--end-of-options", ref }, function(revision)
+  local lock_root = project.lock_root(root)
+  local member = project.member_path(root)
+  local declarations = member and vim.fs.joinpath(member, "pyproject.toml") or "pyproject.toml"
+
+  git(lock_root, { "rev-parse", "--verify", "--quiet", "--end-of-options", ref }, function(revision)
     if revision.code ~= 0 then
       report_failure(("cannot find Git revision '%s'"):format(ref), revision)
       return
     end
     local commit = util.trim(revision.stdout)
-    read_at(root, commit, "uv.lock", function(old_lock)
-      read_at(root, commit, "pyproject.toml", function(old_pyproject)
+    read_at(lock_root, commit, "uv.lock", function(old_lock)
+      read_at(lock_root, commit, declarations, function(old_pyproject)
         local after, missing, err = cache.read_lock_snapshot(root)
         if err then
           vim.notify("pydeps: cannot read uv.lock: " .. err, vim.log.levels.ERROR)

@@ -121,6 +121,20 @@ T["update refuses direct references without fetching or editing"] = function()
   end
 end
 
+T["update in a workspace offers only releases every member can run"] = function()
+  local spy = stub_update()
+  local _, path = open_project({ "requests>=2,<3" })
+  local lock = vim.fs.dirname(path) .. "/uv.lock"
+  local lines = { 'requires-python = ">=3.12"', "[manifest]", 'members = ["demo", "other"]' }
+  vim.fn.writefile(vim.list_extend(lines, vim.fn.readfile(lock)), lock)
+
+  require("pydeps.commands.update").run("requests")
+  spy.respond(meta({ ["3.0.0"] = ">=3.12" }), { ok = true, code = 0 })
+  MiniTest.expect.equality(spy.menu.items[1] ~= nil, true)
+  spy.menu.on_select(spy.menu.items[1])
+  MiniTest.expect.equality(vim.fn.readfile(path)[4], '  "requests>=3.0.0,<4",')
+end
+
 T["update plans a private package with uv alone"] = function()
   local spy = stub_update()
   local _, path = open_project({ "internal-sdk>=1" })

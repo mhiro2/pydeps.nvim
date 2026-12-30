@@ -144,13 +144,12 @@ function M.get_toml(path, bufnr)
   return cached.data
 end
 
----@param root string
----@return PyDepsLockfileData, boolean
+---Lock data that covers a project; workspace members share the root's uv.lock.
 ---@param root string
 ---@param opts? { sync?: boolean }
 ---@return PyDepsLockfileData, boolean, boolean
 function M.get_lockfile(root, opts)
-  root = project.normalize_path(root)
+  root = project.lock_root(root)
   local path = project.find_file(root, "uv.lock")
   if not path then
     return { resolved = {}, packages = {}, graph = {} }, true, false
@@ -186,7 +185,7 @@ end
 
 ---@param root string
 function M.invalidate_lockfile(root)
-  root = project.normalize_path(root)
+  root = project.lock_root(root)
   local path = project.find_file(root, "uv.lock")
   if path then
     lock_cache[path] = nil
@@ -200,7 +199,7 @@ end
 ---@return boolean missing
 ---@return string? err Why a lock that exists could not be read
 function M.read_lock_snapshot(root)
-  local path = vim.fs.joinpath(project.normalize_path(root), "uv.lock")
+  local path = vim.fs.joinpath(project.lock_root(root), "uv.lock")
   if not uv.fs_stat(path) then
     return lockfile.snapshot(), true
   end
@@ -216,13 +215,13 @@ end
 ---@param root string
 ---@return PyDepsLockSnapshot?
 function M.get_lock_snapshot(root)
-  return lock_snapshots[project.normalize_path(root)]
+  return lock_snapshots[project.lock_root(root)]
 end
 
 ---@param root string
 ---@param snapshot PyDepsLockSnapshot
 function M.set_lock_snapshot(root, snapshot)
-  lock_snapshots[project.normalize_path(root)] = snapshot
+  lock_snapshots[project.lock_root(root)] = snapshot
 end
 
 return M
