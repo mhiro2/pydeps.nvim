@@ -121,10 +121,18 @@ end
 
 ---@param title string
 ---@param lines string[]
----@param opts? { mode?: "split"|"float", border?: string, width?: integer, height?: integer, anchor?: "center"|"cursor"|"hover", on_close?: fun(), on_show?: fun(buf: integer, lines: string[]), enter?: boolean, highlight?: fun(buf: integer, lines: string[]) }
+---@param opts? { mode?: "split"|"float", border?: string, width?: integer, height?: integer, anchor?: "center"|"cursor"|"hover", on_close?: fun(), on_show?: fun(buf: integer, lines: string[]), enter?: boolean, root?: string, highlight?: fun(buf: integer, lines: string[]) }
 function M.show(title, lines, opts)
   opts = opts or {}
+  -- Buffer names are unique, so an open window with this title is replaced.
+  for _, existing in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_valid(existing) and vim.b[existing].pydeps_title == title then
+      vim.api.nvim_buf_delete(existing, { force = true })
+    end
+  end
   local buf = vim.api.nvim_create_buf(false, true)
+  vim.b[buf].pydeps_title = title
+  vim.b[buf].pydeps_root = opts.root
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].bufhidden = "wipe"
   vim.bo[buf].modifiable = false
@@ -205,6 +213,7 @@ function M.show(title, lines, opts)
 end
 
 ---@class PyDepsOutputOptions
+---@field root? string Project the view describes, for commands run from it
 ---@field cwd? string
 ---@field title? string
 ---@field on_show? fun(buf: integer, lines: string[])
@@ -259,6 +268,7 @@ function M.run_command(cmd, opts)
         width = opts.width_calc(lines)
       end
       M.show(opts.title or table.concat(cmd, " "), lines, {
+        root = opts.root,
         on_show = opts.on_show,
         on_close = opts.on_close,
         anchor = opts.anchor,

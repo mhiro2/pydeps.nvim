@@ -48,6 +48,7 @@ pydeps.nvim brings the **crates.nvim workflow to Python** with a focus on what w
 - 🎛️ **Shared environment context**: pick the Python, platform, extras, and groups every view evaluates
 - 📦 **Planned updates**: compare candidates, including the one `uv` resolves, before anything is locked
 - ⚡ **Review-first resolve**: `uv lock` + lockfile diff before committing
+- 🔍 **Lockfile review**: compare `uv.lock` with any Git revision, including changed package sources
 - 🧰 **Mismatch detection**: pin vs resolved version + yanked checks on PyPI
 - 🏢 **Source-aware lookups**: private index, Git, path, and workspace packages are labeled and never sent to PyPI or OSV
 - 🔐 **Security audit**: lockfile-wide vulnerability scan via OSV
@@ -92,6 +93,7 @@ pydeps.nvim brings the **crates.nvim workflow to Python** with a focus on what w
 | `:PyDepsContext [field] [value...]` | Show or change the environment context |
 | `:PyDepsUpdate [package]` | Pick an update for a dependency and lock it |
 | `:PyDepsResolve` | Run `uv lock` and show the lockfile diff (`!` shows the diff only) |
+| `:PyDepsDiff [ref]` | Compare `uv.lock` with a Git revision (default `HEAD`) |
 | `:PyDepsAudit` | Scan every locked version for known vulnerabilities |
 
 See `:help pydeps-commands` for options and details, and run `:checkhealth pydeps` to verify your setup.

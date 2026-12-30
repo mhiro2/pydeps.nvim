@@ -194,6 +194,7 @@ local function show_tree(root, uv_args, opts)
 
   output.run_command(command.cmd, {
     cwd = command.cwd,
+    root = root,
     on_exit = on_exit,
     title = "PyDeps Tree",
     anchor = opts and opts.anchor,

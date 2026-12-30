@@ -146,6 +146,7 @@ function M.show(results, opts)
   output.show("PyDeps Audit", lines, {
     mode = "float",
     anchor = "center",
+    root = opts and opts.root,
     border = config.options.audit_window_border or "rounded",
   })
   return summary

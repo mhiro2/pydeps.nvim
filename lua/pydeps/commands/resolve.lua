@@ -1,4 +1,3 @@
-local lockfile = require("pydeps.sources.lockfile")
 local buffer_context = require("pydeps.core.buffer_context")
 local cache = require("pydeps.core.cache")
 local lock_diff = require("pydeps.ui.lock_diff")
@@ -14,12 +13,12 @@ local function show_lock_diff(root)
     vim.notify("pydeps: no previous lockfile snapshot (run :PyDepsResolve first)", vim.log.levels.WARN)
     return
   end
-  local current, missing = cache.get_lockfile(root, { sync = true })
-  if missing then
-    vim.notify("pydeps: uv.lock not found", vim.log.levels.WARN)
+  local current, missing, err = cache.read_lock_snapshot(root)
+  if missing or err then
+    vim.notify(err and "pydeps: cannot read uv.lock: " .. err or "pydeps: uv.lock not found", vim.log.levels.WARN)
     return
   end
-  lock_diff.show(snapshot, lockfile.snapshot(current), { title = "PyDeps Lock Diff", root = root })
+  lock_diff.show(snapshot, current, { root = root })
 end
 
 ---@param result PyDepsUvResolveResult
@@ -54,8 +53,8 @@ function M.lock(root, opts)
     end
   end
 
-  local before = cache.get_lockfile(root, { sync = true })
-  cache.set_lock_snapshot(root, lockfile.snapshot(before))
+  local before = cache.read_lock_snapshot(root)
+  cache.set_lock_snapshot(root, before)
 
   local uv = require("pydeps.providers.uv")
   local cmd = { "uv", "lock" }
@@ -74,12 +73,12 @@ function M.lock(root, opts)
 
       vim.notify("pydeps: uv lock succeeded", vim.log.levels.INFO)
       cache.invalidate_lockfile(root)
-      local after, missing = cache.get_lockfile(root, { sync = true })
+      local after, missing = cache.read_lock_snapshot(root)
       if missing then
         vim.notify("pydeps: uv.lock not found after resolve", vim.log.levels.WARN)
       else
-        lock_diff.show(lockfile.snapshot(before), lockfile.snapshot(after), { title = "PyDeps Lock Diff", root = root })
-        cache.set_lock_snapshot(root, lockfile.snapshot(after))
+        lock_diff.show(before, after, { root = root })
+        cache.set_lock_snapshot(root, after)
       end
       state.refresh_all()
       done(true)

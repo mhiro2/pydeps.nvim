@@ -25,6 +25,13 @@ end
 ---@param bufnr integer
 ---@return string?
 function M.find_root(bufnr)
+  -- A pydeps view belongs to the project it describes, not to the cwd its
+  -- scratch buffer is named under.
+  local described = vim.b[bufnr].pydeps_root
+  if described then
+    return described
+  end
+
   local cached = buf_root_cache[bufnr]
   if cached ~= nil then
     -- false means "previously looked up, not found"

@@ -28,7 +28,7 @@ local toml_cache = {}
 ---@type table<string, PyDepsLockfileCacheEntry>
 local lock_cache = {}
 
----@type table<string, PyDepsResolved>
+---@type table<string, PyDepsLockSnapshot>
 local lock_snapshots = {}
 
 ---@type table<string, boolean>
@@ -194,16 +194,35 @@ function M.invalidate_lockfile(root)
   end
 end
 
+---Snapshot of uv.lock as it is on disk now, read past the cache.
 ---@param root string
----@return PyDepsResolved?
+---@return PyDepsLockSnapshot snapshot
+---@return boolean missing
+---@return string? err Why a lock that exists could not be read
+function M.read_lock_snapshot(root)
+  local path = vim.fs.joinpath(project.normalize_path(root), "uv.lock")
+  if not uv.fs_stat(path) then
+    return lockfile.snapshot(), true
+  end
+  local file, err = io.open(path, "rb")
+  local text
+  if file then
+    text, err = file:read("*a")
+    file:close()
+  end
+  return lockfile.snapshot(text), false, not text and err or nil
+end
+
+---@param root string
+---@return PyDepsLockSnapshot?
 function M.get_lock_snapshot(root)
   return lock_snapshots[project.normalize_path(root)]
 end
 
 ---@param root string
----@param resolved PyDepsResolved
-function M.set_lock_snapshot(root, resolved)
-  lock_snapshots[project.normalize_path(root)] = resolved
+---@param snapshot PyDepsLockSnapshot
+function M.set_lock_snapshot(root, snapshot)
+  lock_snapshots[project.normalize_path(root)] = snapshot
 end
 
 return M
