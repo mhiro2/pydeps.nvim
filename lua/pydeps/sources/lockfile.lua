@@ -326,24 +326,6 @@ function M.project(data, env)
   return cached
 end
 
----Collect all locked versions per name for environment-independent lock diffs.
-function M.snapshot(data)
-  local versions = {}
-  for _, pkg in pairs(data.packages or {}) do
-    if pkg.version then
-      versions[pkg.name] = versions[pkg.name] or {}
-      versions[pkg.name][pkg.version] = true
-    end
-  end
-  local result = {}
-  for name, entries in pairs(versions) do
-    local sorted = vim.tbl_keys(entries)
-    table.sort(sorted)
-    result[name] = table.concat(sorted, ", ")
-  end
-  return result
-end
-
 ---Advance bracket depth across `text`, ignoring brackets inside strings, so a
 ---multi-line value is decoded once when it closes instead of on every line.
 ---@param text string
@@ -500,6 +482,68 @@ local function report_read_failure(path, err)
       vim.log.levels.ERROR
     )
   end)
+end
+
+---@class PyDepsLockSnapshot
+---@field packages table<string, PyDepsLockSnapshotPackage>
+---@field digest? string Hash of the lock text; nil when there is no lock
+
+---@class PyDepsLockSnapshotPackage
+---@field versions string[]
+---@field sources string[]
+---@field version_sources table<string, string> Sources of each version, to tell forks apart
+
+-- Source as text, e.g. `https://pypi.org/simple` or `git https://host/repo#commit`.
+---@param source table<string, string>
+---@return string
+local function describe_source(source)
+  if source.registry then
+    return source.registry
+  end
+  local parts = {}
+  for key, location in pairs(source) do
+    parts[#parts + 1] = key .. " " .. tostring(location)
+  end
+  table.sort(parts)
+  return #parts > 0 and table.concat(parts, " ") or "unknown"
+end
+
+---@param set table<string, boolean>
+---@return string[]
+local function sorted_keys(set)
+  local keys = vim.tbl_keys(set)
+  table.sort(keys)
+  return keys
+end
+
+---Collect the versions and sources locked per name for environment-independent lock diffs.
+---@param text? string The lock as written; nil when there is none
+---@return PyDepsLockSnapshot
+function M.snapshot(text)
+  if not text then
+    return { packages = {} }
+  end
+  local seen = {}
+  for _, pkg in pairs(parse_lines(vim.split(text, "\n", { plain = true })).packages) do
+    local entry = seen[pkg.name] or { versions = {}, sources = {}, version_sources = {} }
+    seen[pkg.name] = entry
+    local version, source = pkg.version or "(dynamic)", describe_source(pkg.source)
+    entry.versions[version] = true
+    entry.sources[source] = true
+    entry.version_sources[version] = entry.version_sources[version] or {}
+    entry.version_sources[version][source] = true
+  end
+  local packages = {}
+  for name, entry in pairs(seen) do
+    packages[name] = {
+      versions = sorted_keys(entry.versions),
+      sources = sorted_keys(entry.sources),
+      version_sources = vim.tbl_map(function(sources)
+        return table.concat(sorted_keys(sources), ", ")
+      end, entry.version_sources),
+    }
+  end
+  return { packages = packages, digest = vim.fn.sha256((text:gsub("\r\n", "\n"))) }
 end
 
 ---@param path? string

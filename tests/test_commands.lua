@@ -195,6 +195,12 @@ T["provenance uses project dependencies outside pyproject buffers"] = function()
   MiniTest.expect.equality(#captured.deps, 2)
   MiniTest.expect.equality(captured.deps[1].name, "requests")
   MiniTest.expect.equality(captured.deps[2].name, "rich")
+
+  -- A view keeps the project it describes, wherever its buffer is named.
+  captured = nil
+  require("pydeps.ui.output").show("PyDeps Tree", { "rich v13.7.0" }, { root = dir })
+  commands.provenance("rich")
+  MiniTest.expect.equality(#captured.deps, 2)
 end
 
 T["info preserves lockfile loading state"] = function()
@@ -484,6 +490,12 @@ local function write_lock_with_pinned_stat(dir, version)
   vim.uv.fs_utime(path, PINNED_MTIME, PINNED_MTIME)
 end
 
+---@param snapshot PyDepsLockSnapshot
+---@return string
+local function locked_requests(snapshot)
+  return table.concat(snapshot.packages.requests.versions, ", ")
+end
+
 ---@return { opts: table?, refresh_all: integer, diffs: table[] }
 local function stub_resolve_deps()
   local spy = { refresh_all = 0, diffs = {} }
@@ -512,16 +524,16 @@ T["resolve snapshots the lockfile, reloads it after uv lock and shows the diff"]
   vim.cmd("PyDepsResolve")
 
   MiniTest.expect.equality(realpath(spy.opts.root), realpath(dir))
-  MiniTest.expect.equality(cache.get_lock_snapshot(dir), { requests = "2.31.0" })
+  MiniTest.expect.equality(locked_requests(cache.get_lock_snapshot(dir)), "2.31.0")
   MiniTest.expect.equality(spy.refresh_all, 0)
 
   write_lock_with_pinned_stat(dir, "2.32.0")
   spy.opts.on_finish({ ok = true, code = 0 })
 
   MiniTest.expect.equality(#spy.diffs, 1)
-  MiniTest.expect.equality(spy.diffs[1].before, { requests = "2.31.0" })
-  MiniTest.expect.equality(spy.diffs[1].after, { requests = "2.32.0" })
-  MiniTest.expect.equality(cache.get_lock_snapshot(dir), { requests = "2.32.0" })
+  MiniTest.expect.equality(locked_requests(spy.diffs[1].before), "2.31.0")
+  MiniTest.expect.equality(locked_requests(spy.diffs[1].after), "2.32.0")
+  MiniTest.expect.equality(locked_requests(cache.get_lock_snapshot(dir)), "2.32.0")
   MiniTest.expect.equality(spy.refresh_all, 1)
 end
 
@@ -536,7 +548,7 @@ T["resolve reports uv lock failures without touching the snapshot"] = function()
   MiniTest.expect.equality(notified(captured, "uv lock failed %(exit code 2%)\nno solution"), true)
   MiniTest.expect.equality(spy.diffs, {})
   MiniTest.expect.equality(spy.refresh_all, 0)
-  MiniTest.expect.equality(require("pydeps.core.cache").get_lock_snapshot(dir), { requests = "2.31.0" })
+  MiniTest.expect.equality(locked_requests(require("pydeps.core.cache").get_lock_snapshot(dir)), "2.31.0")
 end
 
 T["resolve! shows the diff against the last snapshot without running uv"] = function()
@@ -549,13 +561,16 @@ T["resolve! shows the diff against the last snapshot without running uv"] = func
   MiniTest.expect.equality(spy.diffs, {})
   MiniTest.expect.equality(spy.refresh_all, 1)
 
-  require("pydeps.core.cache").set_lock_snapshot(dir, { requests = "2.31.0" })
+  require("pydeps.core.cache").set_lock_snapshot(
+    dir,
+    { packages = { requests = { versions = { "2.31.0" }, sources = {} } } }
+  )
   vim.cmd("PyDepsResolve!")
 
   MiniTest.expect.equality(spy.opts, nil)
   MiniTest.expect.equality(#spy.diffs, 1)
-  MiniTest.expect.equality(spy.diffs[1].before, { requests = "2.31.0" })
-  MiniTest.expect.equality(spy.diffs[1].after, { requests = "2.32.0" })
+  MiniTest.expect.equality(locked_requests(spy.diffs[1].before), "2.31.0")
+  MiniTest.expect.equality(locked_requests(spy.diffs[1].after), "2.32.0")
   MiniTest.expect.equality(spy.refresh_all, 2)
 end
 

@@ -41,7 +41,7 @@ Key Features:
     extras, and groups selection for badges, Info, Why, and Tree
   • Direct integration with uv (lock, tree)
   • Dependency tree inspection ("why is this installed?")
-  • Lockfile diff view (before/after resolve)
+  • Lockfile diff view (before/after resolve, or against a Git revision)
   • PyPI-aware dependency info and diagnostics
   • Source-aware lookups: private, Git, path and workspace packages are
     never looked up on PyPI or OSV (|pydeps-sources|)
@@ -159,7 +159,26 @@ pydeps.setup({opts})                                           *pydeps.setup()*
 :PyDepsResolve                                                *:PyDepsResolve*
     Run `uv lock` to resolve dependencies. Shows a lockfile diff after
     completion, comparing the previous snapshot with the current state.
-    With !, show diff only (no lock).
+    With !, show diff only (no lock). See |:PyDepsDiff| to compare with a
+    Git revision instead of the last resolve.
+
+:PyDepsDiff [ref]                                                *:PyDepsDiff*
+    Compare uv.lock on disk with the one in Git revision [ref], `HEAD` by
+    default. Use it to review a lock changed outside Neovim, e.g. by
+    `uv add` or a dependency update branch: >vim
+      :PyDepsDiff
+      :PyDepsDiff main
+<
+    Like the diff after |:PyDepsResolve|, it lists updated, added and removed
+    packages under the section that declares them, or [transitive], followed
+    by packages whose source changed, such as a move from a private index to
+    PyPI or another Git commit. A dependency dropped from pyproject.toml since
+    [ref] stays under the section it was declared in.
+    Press <CR> on a package to open |:PyDepsWhy| for it.
+
+    Only versions and sources are compared. When uv.lock differs just in
+    markers, dependency edges, hashes or metadata, the view says so instead
+    of reporting no changes. A side without uv.lock is treated as empty.
 
 :PyDepsWhy [package]                                              *:PyDepsWhy*
     Show transitive dependency provenance ("why is this installed?").

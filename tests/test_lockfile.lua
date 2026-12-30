@@ -329,7 +329,10 @@ T["uv generated fork parses synchronously and asynchronously"] = function()
   local path = "tests/fixtures/generated-fork.uv.lock"
   local data = lockfile.parse_full(path)
   MiniTest.expect.equality(#data.by_name.demo, 2)
-  MiniTest.expect.equality(lockfile.snapshot(data).demo, "1.0, 2.0")
+  MiniTest.expect.equality(
+    lockfile.snapshot(table.concat(vim.fn.readfile(path), "\n")).packages.demo.versions,
+    { "1.0", "2.0" }
+  )
   MiniTest.expect.equality(lockfile.project(data, { sys_platform = "linux" }).resolved.demo, "1.0")
   MiniTest.expect.equality(lockfile.project(data, { sys_platform = "win32" }).resolved.demo, "2.0")
   MiniTest.expect.equality(lockfile.project(data, { sys_platform = "linux" }).graph["fork-app"], { "demo" })

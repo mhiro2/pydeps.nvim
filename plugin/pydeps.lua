@@ -10,6 +10,10 @@ vim.api.nvim_create_user_command("PyDepsResolve", function(opts)
   require("pydeps.commands").resolve({ diff_only = opts.bang })
 end, { bang = true })
 
+vim.api.nvim_create_user_command("PyDepsDiff", function(opts)
+  require("pydeps.commands").diff(opts.args ~= "" and opts.args or nil)
+end, { nargs = "?" })
+
 vim.api.nvim_create_user_command("PyDepsTree", function(opts)
   require("pydeps.commands").tree(opts.args, opts.bang)
 end, { nargs = "*", bang = true })

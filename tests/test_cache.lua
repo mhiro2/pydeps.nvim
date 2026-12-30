@@ -15,9 +15,9 @@ T["lock snapshot key is stable across symlinked roots"] = function()
 
   -- Store the snapshot through the symlinked path and read it back through the
   -- real path: both must resolve to the same canonical cache key.
-  cache.set_lock_snapshot(link_dir, { pkg = "1.0.0" })
+  cache.set_lock_snapshot(link_dir, { packages = { pkg = {} } })
   local snapshot = cache.get_lock_snapshot(real_dir)
-  MiniTest.expect.equality(snapshot ~= nil and snapshot.pkg, "1.0.0")
+  MiniTest.expect.equality(snapshot, { packages = { pkg = {} } })
 
   -- Cleanup
   vim.uv.fs_unlink(link_dir)
